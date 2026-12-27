@@ -1,6 +1,7 @@
 """M9XDT AmpSuite: independent amplifier monitoring, control and firmware tools."""
 
 import argparse
+import sys
 import tkinter as tk
 from platform_ui import ui_font
 from tkinter import messagebox, ttk
@@ -9,7 +10,7 @@ import webbrowser
 from live_amp import Monitor
 from app_shell import AppShell
 from rounded_controls import install_rounded_styles
-from firmware_core import catalog_entries
+from firmware_core import app_root, catalog_entries
 from legacy_editor import add_legacy_tab
 from startup import Intro
 
@@ -35,10 +36,25 @@ GUIDE = (
 )
 
 
+def install_app_icon(root):
+    """Set the window icon and default for subsequently created top-levels."""
+    assets = app_root() / "assets"
+    png, ico = assets / "AmpSuite.png", assets / "AmpSuite.ico"
+    if sys.platform == "win32" and ico.is_file():
+        root.iconbitmap(str(ico))
+        root.iconbitmap(default=str(ico))
+        return True
+    if png.is_file():
+        root.iconphoto(True, tk.PhotoImage(master=root, file=str(png)))
+        return True
+    return False
+
+
 def app(*, smoke_test=False, skip_intro=False):
     root = tk.Tk()
     root.withdraw()
     root.title(TITLE)
+    icon_installed = install_app_icon(root)
     root.geometry(f"{min(1160, root.winfo_screenwidth()-60)}x{min(830, root.winfo_screenheight()-90)}")
     root.minsize(min(960, root.winfo_screenwidth()-60), min(680, root.winfo_screenheight()-90))
     root.configure(bg="#0F0F1A")
@@ -174,6 +190,8 @@ def app(*, smoke_test=False, skip_intro=False):
         shell.start()
 
     if smoke_test:
+        if getattr(sys, "frozen", False):
+            assert icon_installed, "Packaged AmpSuite icon is missing"
         assert root.title() == TITLE and "AmpSuite" in TITLE, "AmpSuite branding expected"
         assert notebook.current is monitor.panel, "Live amplifier must be the startup page"
         assert monitor.settings.state() == "withdrawn", "Settings must start hidden"
