@@ -1,6 +1,10 @@
 # M9XDT AmpSuite v5.0.6
 
-Windows x64 multi-model alarm-history clear and Settings cleanup test prerelease. Stable [v5.0](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.0) remains available. Earlier releases remain available for fallback: [v4.8.3](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.3) and [v4.8.5 diagnostic prerelease](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.5). Original 1K-FA support and firmware editing remain experimental.
+**[Download AmpSuite v5.0.6 for Windows x64](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/download/v5.0.6/M9XDT-AmpSuite-v5.0.6-Windows-x64.zip)** · [Release notes and checksum](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.0.6)
+
+Current build on main: multi-model alarm-history clear and Settings cleanup. Original 1K-FA support and firmware editing remain experimental. Simulated tests and Windows startup verification do not establish hardware compatibility; additional physical model testing remains necessary.
+
+**Download history:** 362 recorded Windows build downloads (431 uploaded asset downloads including checksums) as of 27 December 2026, before release cleanup. [Archived per-version download statistics](RELEASE-DOWNLOAD-HISTORY.md). These counts are not unique installations.
 
 Based on v4.8.5 diagnostics. v5.0 introduces a persistent legacy parser, status-family identification, structured CAT report logging and a bounded passive-first connection. It also adds bounded status recovery, command-stage diagnostics and a longer transaction watchdog without extending valid telemetry lifetime. v5.0.1 restores ordinary modern-protocol control access in RX during alarms and mirrors the TUNE indicator from LCD replies. Synthetic tests do not prove physical communication on the original 1K-FA; hardware testing is still required.
 
