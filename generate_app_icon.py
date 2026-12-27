@@ -56,6 +56,9 @@ ico=struct.pack("<HHH",0,1,len(images))+b"".join(entries)+b"".join(images)
 (out/"AmpSuite.ico").write_bytes(ico)
 (out/"AmpSuite.png").write_bytes(images[-1])
 for n,p in zip(sizes,images):
+    if n in (16,32,48,64):
+        (out/f"AmpSuite-{n}.png").write_bytes(p)
+for n,p in zip(sizes,images):
     assert struct.unpack(">II",p[16:24])==(n,n)
 print("ICO",len(ico),"PNG",len(images[-1]),"sizes",sizes)
 
