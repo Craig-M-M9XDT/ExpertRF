@@ -227,7 +227,7 @@ class PanelWorkflow(unittest.TestCase):
         self.assertIn("DISPLAY", m.menu.feedback.cget("text"))
         self.assertEqual(self.amp.keys, [])
 
-    def test_direct_tune_on_usb_cancel_then_confirm_once(self):
+    def test_direct_tune_on_usb_no_confirmation_and_no_duplicate_while_pending(self):
         m = self.m
         m.connect.invoke()
         self.wait_for(lambda: m.latest)
@@ -235,172 +235,130 @@ class PanelWorkflow(unittest.TestCase):
         self.assertFalse(button.instate(["disabled"]))
         self.assertIn("ready", m.tune_hint.cget("text"))
         with patch("live_amp.webbrowser.open") as browser, patch(
-                "live_amp.messagebox.askyesno", side_effect=[False, True]) as confirm:
-            button.invoke()
-            self.assertFalse(m.pending)
-            self.assertFalse(self.amp.keys)
-            button.invoke()
+                "live_amp.messagebox.askyesno") as confirm, patch("live_amp.messagebox.showinfo") as info:
             button.invoke()
             self.assertTrue(m.pending)
+            button.invoke()
             self.wait_for(lambda: not m.pending)
             browser.assert_not_called()
-            self.assertEqual(confirm.call_count, 2)
+            confirm.assert_not_called()
+            info.assert_not_called()
         self.assertIn("TUNE acknowledged", m.control_note.cget("text"))
         self.assertEqual(self.amp.keys, [bytes.fromhex("55 55 55 01 09 09")])
         self.wait_for(lambda: self.amp.reads > 0)
 
-    def test_2k_operate_rx_1t_panel_key_and_led(self):
-        # Model, operating state, band, antenna flag and power from the reported case.
-        self.amp.data = EXAMPLE.replace(b"S,R", b"O,R").replace(b"00,1a,0r,L", b"09,1t,0r,H")
+    def test_2k_standby_1t_warning_direct_key_and_led(self):
+        self.amp.data = EXAMPLE.replace(b"1a", b"1t").replace(b"N,N", b"S,N")
         self.amp.light_on_tune = True
         m = self.m
         m.connect.invoke()
         self.wait_for(lambda: m.latest)
-        self.assertEqual(m.latest[3], "09")
-        self.assertEqual(m.values[7].cget("text"), "1t")
-        self.assertEqual(m.latest[9], "Tunable")
         key = m.controls["tune"]
-        with patch("live_amp.messagebox.askyesno", side_effect=[False, True]) as confirm, patch(
-                "live_amp.messagebox.showinfo") as info:
+        with patch("live_amp.messagebox.askyesno") as confirm, patch("live_amp.messagebox.showinfo") as info:
             key.invoke()
-            self.assertIn("normal antenna", confirm.call_args.args[1])
-            self.assertIn("Standby", confirm.call_args.args[1])
-            self.assertFalse(self.amp.keys)
-            key.invoke()
-            self.wait_for(lambda: m.tune_lit)
-            self.assertEqual(m.latest[1], "Standby")
+            self.wait_for(lambda: m.tune_lit and not m.pending)
+            self.assertEqual(m.latest[-1], "S / N")
             self.assertIn("TUNE light ON", m.tune_hint.cget("text"))
+            self.assertFalse(key.instate(["disabled"]))
             key.invoke()
+            self.wait_for(lambda: len(self.amp.keys) == 2 and not m.pending)
+            confirm.assert_not_called()
             info.assert_not_called()
-        self.assertEqual([k.hex() for k in self.amp.keys], ["555555010d0d", "555555010909"])
+        self.assertEqual([k.hex() for k in self.amp.keys], ["555555010909", "555555010909"])
         self.amp.screen = screen_frame("Standby")
-        self.wait_for(lambda: not m.tune_lit)
-        self.assertIn("went out", m.control_note.cget("text"))
-        self.assertFalse(key.instate(["disabled"]))
+        self.wait_for(lambda: m.tune_lit is False)
+        self.assertEqual(m.control_note.cget("text"), "TUNE light OFF")
 
-    def test_2k_standby_1t_ack_does_not_imply_lamp(self):
-        self.amp.data = EXAMPLE.replace(b"1a", b"1t")
+    def test_ack_does_not_imply_lamp_or_generate_warning(self):
         menu = self.connect_and_open()
         self.wait_for(lambda: menu.can_press() and menu.screen is not None)
-        with patch("live_amp.messagebox.askyesno", return_value=True):
+        with patch("live_amp.messagebox.askyesno") as confirm, patch("live_amp.messagebox.showinfo") as info:
             menu.auto_tune.invoke()
-            self.wait_for(lambda: "not seen" in menu.feedback.cget("text"), timeout=4)
+            self.wait_for(lambda: not self.m.pending)
+            self.assertEqual(menu.feedback.cget("text"), "TUNE acknowledged")
+            confirm.assert_not_called()
+            info.assert_not_called()
         self.assertFalse(self.m.tune_lit)
         self.assertEqual(self.amp.keys, [bytes.fromhex("555555010909")])
 
-    def test_2k_1t_no_press_while_already_lit_or_in_set(self):
-        self.amp.data = EXAMPLE.replace(b"1a", b"1t")
-        self.m.connect.invoke()
-        self.wait_for(lambda: self.m.latest)
-        self.amp.screen = screen_frame("Standby", flags=0xb801)
-        self.wait_for(lambda: self.m.tune_lit)
-        self.assertTrue(self.m.controls["tune"].instate(["disabled"]))
-        self.m.controls["tune"].invoke()
-        self.assertFalse(self.amp.keys)
-        self.amp.screen = screen_frame("Standby", flags=0xd801)
-        self.wait_for(lambda: self.m.tune_lit is False)
-        with patch("live_amp.messagebox.askyesno", return_value=True):
-            self.m.controls["tune"].invoke()
-            self.wait_for(lambda: not self.m.pending)
-        self.assertFalse(self.amp.keys)
-        self.assertIn("exit SET", self.m.control_note.cget("text"))
-
-    def test_auto_tune_from_dashboard_with_lcd_open(self):
+    def test_direct_tune_from_dashboard_with_lcd_open(self):
         menu = self.connect_and_open()
         self.wait_for(lambda: menu.can_press() and menu.screen is not None)
         button = self.m.controls["tune"]
         self.assertFalse(button.instate(["disabled"]))
-        self.assertEqual(button.cget("text"), "TUNE")
-        with patch("live_amp.messagebox.askyesno", return_value=True):
+        with patch("live_amp.messagebox.askyesno") as confirm:
             button.invoke()
             self.wait_for(lambda: not self.m.pending)
+            confirm.assert_not_called()
         self.assertEqual([key[4] for key in self.amp.keys], [9])
-        self.assertIn("TUNE acknowledged", menu.feedback.cget("text"))
-        self.assertFalse(menu.cancelled.is_set())
+        self.assertEqual(menu.feedback.cget("text"), "TUNE acknowledged")
 
-    def test_auto_tune_does_not_toggle_bypass_or_send_in_manual_setup(self):
+    def test_direct_tune_does_not_toggle_bypass_or_send_in_manual_setup(self):
         menu = self.connect_and_open()
         self.wait_for(lambda: menu.can_press() and menu.screen is not None)
-        with patch("live_amp.messagebox.askyesno", return_value=True), patch(
-                "live_amp.messagebox.showinfo") as info:
+        with patch("live_amp.messagebox.showinfo") as info:
             for title in ("SETUP OPTIONS", "MANUAL TUNE", "SET ANTENNAS ON INPUT 1"):
                 self.amp.screen = screen_frame(title)
-                self.wait_for(lambda: menu.screen and title in menu.screen.lines[0])
-                self.m.controls["tune"].invoke()
-                self.assertIn("exit", info.call_args.args[1].lower())
+                self.wait_for(lambda: menu.screen and title in menu.screen.lines[0]
+                              and menu.auto_tune.instate(["disabled"]))
+                menu.auto_tune.invoke()
                 self.assertFalse(self.m.pending)
                 self.assertFalse(self.amp.keys)
             self.amp.screen = screen_frame("Standby")
-            self.wait_for(lambda: menu.screen and "Standby" in menu.screen.lines[0])
+            self.wait_for(lambda: menu.screen and "Standby" in menu.screen.lines[0]
+                          and not menu.auto_tune.instate(["disabled"]))
             menu.auto_tune.invoke()
             self.wait_for(lambda: not self.m.pending)
+            info.assert_not_called()
         self.assertEqual([key[4] for key in self.amp.keys], [9])
 
-    def test_auto_tune_from_operate_requires_explicit_standby(self):
+    def test_direct_tune_does_not_switch_operate_automatically(self):
         self.amp.data = EXAMPLE.replace(b"S,R", b"O,R")
         self.m.connect.invoke()
         self.wait_for(lambda: self.m.latest)
         button = self.m.controls["tune"]
-        self.assertFalse(button.instate(["disabled"]))
-        with patch("live_amp.messagebox.askyesno", side_effect=[False, True]) as confirm:
-            button.invoke()
-            self.assertIn("standby", confirm.call_args.args[1].lower())
-            self.assertFalse(self.amp.keys)
-            button.invoke()
-            self.wait_for(lambda: not self.m.pending)
+        self.assertTrue(button.instate(["disabled"]))
+        button.invoke()
+        self.assertFalse(self.amp.keys)
+        self.m.controls["standby"].invoke()
+        self.wait_for(lambda: self.m.latest[1] == "Standby" and not self.m.pending)
+        button.invoke()
+        self.wait_for(lambda: not self.m.pending)
         self.assertEqual([key[4] for key in self.amp.keys], [13, 9])
-        self.assertEqual(self.m.latest[1], "Standby")
 
     def test_closed_viewer_does_not_turn_setup_into_auto_tune(self):
         self.amp.screen = screen_frame("SET ANTENNAS ON INPUT 1")
         menu = self.connect_and_open()
         self.wait_for(menu.can_bypass)
         menu.close()
-        with patch("live_amp.messagebox.askyesno", return_value=True):
-            self.m.controls["tune"].invoke()
-            self.wait_for(lambda: not self.m.pending)
-        self.assertIn("exit SET", self.m.control_note.cget("text"))
+        self.m.controls["tune"].invoke()
+        self.wait_for(lambda: not self.m.pending)
+        self.assertIn("Exit SET", self.m.control_note.cget("text"))
         self.assertFalse(self.amp.keys)
 
-    def test_auto_tune_physical_lcd_requires_confirmation_and_blocks_tx(self):
+    def test_lcd_read_failure_does_not_warn_and_tx_still_blocks_tune(self):
         self.amp.screen = self.amp.screen[:-1]+b"\0"
         menu = self.connect_and_open()
-        self.wait_for(lambda: menu.failed)
-        with patch("live_amp.messagebox.showinfo") as info:
+        self.wait_for(lambda: menu.failed and not menu.auto_tune.instate(["disabled"]))
+        with patch("live_amp.messagebox.askyesno") as confirm, patch("live_amp.messagebox.showinfo") as info:
             menu.auto_tune.invoke()
-            info.assert_called_once()
-            self.assertFalse(self.amp.keys)
-        menu.physical.set(True)
-        menu.reset_screen()
-        with patch("live_amp.messagebox.askyesno", side_effect=[False, True]):
-            menu.auto_tune.invoke()
-            self.assertFalse(self.amp.keys)
-            menu.auto_tune.invoke()
-            self.wait_for(lambda: not self.m.pending)
+            self.wait_for(lambda: not self.m.pending, timeout=5)
+            confirm.assert_not_called()
+            info.assert_not_called()
         self.assertEqual([key[4] for key in self.amp.keys], [9])
         self.amp.data = EXAMPLE.replace(b"S,R", b"S,T")
         self.wait_for(lambda: self.m.latest[2]=="TX")
         self.assertTrue(menu.auto_tune.instate(["disabled"]))
         self.assertTrue(self.m.controls["tune"].instate(["disabled"]))
 
-    def test_operate_without_standby_readback_stops_before_tune(self):
-        self.amp.data = EXAMPLE.replace(b"S,R", b"O,R")
-        self.amp.accept_standby = False
-        self.m.connect.invoke()
-        self.wait_for(lambda: self.m.latest)
-        with patch("live_amp.messagebox.askyesno", return_value=True):
-            self.m.controls["tune"].invoke()
-            self.wait_for(lambda: not self.m.pending)
-        self.assertEqual([key[4] for key in self.amp.keys], [13])
-        self.assertIn("Standby", self.m.control_note.cget("text"))
-
     def test_bypass_is_a_deliberate_menu_press(self):
         self.amp.data = EXAMPLE.replace(b"1a", b"1b")
         menu = self.connect_and_open()
         self.wait_for(lambda: menu.can_press() and menu.screen is not None)
         with patch("live_amp.messagebox.showinfo") as info:
+            self.assertTrue(self.m.controls["tune"].instate(["disabled"]))
             self.m.controls["tune"].invoke()
-            self.assertIn("bypass", info.call_args.args[1].lower())
+            info.assert_not_called()
             self.assertFalse(self.amp.keys)
         self.assertTrue(menu.keys["atu_bypass"].instate(["disabled"]))
         self.amp.screen = screen_frame("SET ANTENNAS ON INPUT 1")

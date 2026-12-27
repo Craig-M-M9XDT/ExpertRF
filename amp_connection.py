@@ -257,42 +257,47 @@ def panel_tune_case(status):
     return bool(status and status[0] == "2K-FA" and status[9] == "Tunable")
 
 
-def tune_block_reason(status, *, offer_standby=False, panel_key=False):
+def tune_block_reason(status):
     if not status:
         return "Connect to the amp"
     if status[0] in (LEGACY_MODEL, "1.0K-Taurus"):
         return "TUNE requires model-specific hardware verification"
     if status[2] != "RX":
         return "Return to RX"
-    if status[-1] != "N / N":
-        return f"Check warning / alarm {status[-1]} on the amp"
-    if status[1] != "Standby" and not (offer_standby and status[1] == "Operate"):
+    # Warning codes (notably antenna SWR) are not an alarm and must not
+    # prevent using TUNE to correct the mismatch. The amplifier supplies
+    # the real warning/ alarm status independently of the key handler.
+    if status[-1].partition(" / ")[2] != "N":
+        return "Check amplifier alarm"
+    if status[1] != "Standby":
         return "Select Standby"
     if len(status[7]) != 1 or status[7] not in ("123456" if status[0] == "2K-FA" else "1234"):
         return "Select a TX antenna"
     if status[9] == "Bypass":
         return "ATU bypassed • use SET → ANTENNA"
-    if status[9] == "Tunable":
-        if panel_key and panel_tune_case(status):
-            return ""
-        return "Tunable antenna selected"
-    if status[9] != "Enabled":
+    if status[9] not in ("Enabled", "Tunable"):
         return "ATU state unknown"
     return ""
 
 
+def setup_display(screen):
+    """Only positively recognised SET pages block the dashboard TUNE key."""
+    if screen is None:
+        return False
+    title = screen.lines[0].strip(" ─").upper()
+    return screen.set_lit or title.startswith(("SET", "ANTENNA", "SELECT", "MANUAL", "CAT ", "ALARMS"))
+
+
 def normal_display(screen):
     """Recognise the amp's main display without treating SET pages as home."""
-    if screen is None or screen.set_lit:
+    if screen is None or setup_display(screen):
         return False
     lines = [line.strip(" ─").upper() for line in screen.lines]
-    if lines[0].startswith(("SET", "ANTENNA", "SELECT", "MANUAL", "CAT ", "ALARMS")):
-        return False
     return (any(line in ("STANDBY", "OPERATE") for line in lines[:5])
             or all(word in lines[6].split() for word in ("BAND", "ANT", "OUT", "TEMP")))
 
 
-def control_allowed(action, status, *, panel_key=False):
+def control_allowed(action, status):
     if status and status[0] == LEGACY_MODEL:
         return legacy_allowed(action, status)
     if status and status[0] == "1.0K-Taurus":
@@ -302,7 +307,7 @@ def control_allowed(action, status, *, panel_key=False):
     if action == "standby":
         return status[1] == "Operate"
     if action == "tune":
-        return not tune_block_reason(status, panel_key=panel_key)
+        return not tune_block_reason(status)
     if action == "atu_bypass":
         # Inside SET / ANTENNA the very same key edits the highlighted slot.
         return status[1] == "Standby" and status[-1] == "N / N"
@@ -337,7 +342,7 @@ def _press_once(port, action):
 
 
 def perform_control(port, action, stop, expires, *, cancelled=None, model=None, expected_tune=None,
-                    standby_first=False, check_home=False, panel_key=False, on_tune_ack=None, status_trace=None):
+                    check_home=False, on_tune_ack=None, status_trace=None):
     """Read fresh status before each authorised front-panel key."""
     if isinstance(port, LegacyPort):
         return port.control(action, stop, expires, cancelled=cancelled, model=model,
@@ -345,23 +350,18 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
     def expired():
         return stop.is_set() or time.monotonic() > expires or (cancelled and cancelled.is_set())
 
-    def page_problem():
-        if not check_home:
-            return ""
+    auto = action == "tune"
+    # The direct key does not need a recognised home-screen heading or an
+    # extinguished lamp. A known setup page is different: 0x09 can edit
+    # the selected antenna's bypass setting there.
+    problem = ""
+    if auto and check_home and not expired():
         try:
             screen = read_lcd(port)
         except ValueError:
-            return "LCD unavailable • verify the physical LCD in Amp menu"
-        if screen.tune_lit:
-            return "TUNE light already on"
-        return "" if normal_display(screen) else "Check the amp display and exit SET"
-
-    auto = action == "tune"
-    # The exceptional 't' path requires an explicit front-key confirmation
-    # tied to the actual 2K-FA, including the reported antenna and input.
-    panel_key = bool(auto and panel_key and expected_tune and expected_tune[0] == "2K-FA"
-                     and expected_tune[-1] == "Tunable")
-    problem = page_problem() if auto and not expired() else ""
+            screen = None
+        if setup_display(screen):
+            problem = "Exit SET on the amp first"
     status = read_status(port, status_trace)
     if expired():
         return status, "Request expired"
@@ -374,40 +374,9 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
             return status, "Tuning selection changed • no key sent"
     if problem:
         return status, problem + " • no key sent"
-    if auto and standby_first:
-        if (expected_tune is None or status[1] != "Operate"
-                or tune_block_reason(status, offer_standby=True, panel_key=panel_key)):
-            return status, "Amplifier state changed • no key sent"
-        _press_once(port, "standby")
-        status = read_status(port, status_trace)
-        # Some units acknowledge the mode key before publishing the new mode.
-        # Poll status only. Another mode key could put the amp back in Operate.
-        for _ in range(3):
-            if (status[1] != "Operate" or expired() or tune_context(status) != expected_tune
-                    or tune_block_reason(status, offer_standby=True, panel_key=panel_key)):
-                break
-            if stop.wait(.08) or expired():
-                break
-            status = read_status(port, status_trace)
-        if status[1] != "Standby":
-            return status, "Standby not confirmed • TUNE not sent"
-        # Standby may restore the documented 'a' on the same antenna. Never
-        # accept a different antenna, band, input, bank or a transition to 'b'.
-        if panel_key and tune_context(status) == (*expected_tune[:-1], "Enabled"):
-            expected_tune = tune_context(status)
-            panel_key = False
-        if expired() or tune_context(status) != expected_tune or tune_block_reason(status, panel_key=panel_key):
-            return status, "Amplifier state changed or request expired • TUNE not sent"
-        if check_home:
-            problem = page_problem()
-            if problem:
-                return status, problem + " • TUNE not sent"
-            status = read_status(port, status_trace)
-            if tune_context(status) != expected_tune:
-                return status, "Tuning selection changed • TUNE not sent"
-    if auto and (reason := tune_block_reason(status, panel_key=panel_key)):
+    if auto and (reason := tune_block_reason(status)):
         return status, reason + " • TUNE not sent"
-    if not control_allowed(action, status, panel_key=panel_key) or (cancelled is not None and not control_allowed("set", status)):
+    if not control_allowed(action, status) or (cancelled is not None and not control_allowed("set", status)):
         return status, "Control unavailable in current amplifier state"
     if expired():
         return status, "Request expired"
@@ -436,9 +405,7 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
         return None, "Power-off acknowledged • reconnect manually when powered on"
     result = read_status(port, status_trace)
     if action == "tune":
-        if result[-1] != "N / N":
-            return result, f"TUNE acknowledged • check warning / alarm {result[-1]} before proceeding"
-        return result, "TUNE acknowledged • check the amp’s TUNE indicator • you control PTT"
+        return result, "TUNE acknowledged"
     if action == "atu_bypass":
         return result, "TUNE acknowledged • check the highlighted antenna’s b marker"
     if action in MENU_KEYS:

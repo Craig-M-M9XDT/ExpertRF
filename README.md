@@ -1,8 +1,12 @@
-# M9XDT AmpSuite v5.0.2
+# M9XDT AmpSuite v5.0.3
 
-Windows x64 raw-status and SWR diagnostic test prerelease. Stable [v5.0](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.0) remains available. Earlier releases remain available for fallback: [v4.8.3](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.3) and [v4.8.5 diagnostic prerelease](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.5). Original 1K-FA support and firmware editing remain experimental.
+Windows x64 direct front-panel TUNE test prerelease. Stable [v5.0](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.0) remains available. Earlier releases remain available for fallback: [v4.8.3](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.3) and [v4.8.5 diagnostic prerelease](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.5). Original 1K-FA support and firmware editing remain experimental.
 
 Based on v4.8.5 diagnostics. v5.0 introduces a persistent legacy parser, status-family identification, structured CAT report logging and a bounded passive-first connection. It also adds bounded status recovery, command-stage diagnostics and a longer transaction watchdog without extending valid telemetry lifetime. v5.0.1 restores ordinary modern-protocol control access in RX during alarms and mirrors the TUNE indicator from LCD replies. Synthetic tests do not prove physical communication on the original 1K-FA; hardware testing is still required.
+
+### v5.0.3 — direct front-panel TUNE
+
+Based on v5.0.2. In Standby/RX, one click queues one documented TUNE key (0x09), with no modal confirmation, automatic mode change or PTT. Reported warnings, including S / N (antenna SWR warning / no alarm), do not block this key. Genuine alarms remain displayed; the app still checks fresh Standby/RX, model, antenna, ATU state and known setup-page context. The TUNE indicator follows validated LCD replies, not the key acknowledgement. No synthetic warning is generated if the lamp is not seen. The previous SWR dashboard and full raw status diagnostics are unchanged.
 
 ### Raw status diagnostics (modern USB/serial and compatible LAN)
 
@@ -37,7 +41,7 @@ All new coverage is synthetic; no live hardware was connected. Use the original 
 
 ## Remote power
 
-A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; no universal wake signal is sent by v5.0.2. See [remote power investigation](docs/REMOTE_POWER.md).
+A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; no universal wake signal is sent by v5.0.3. See [remote power investigation](docs/REMOTE_POWER.md).
 
 ## Existing dashboard features
 
@@ -55,7 +59,7 @@ The portable executable is unsigned and includes Python, Tk, Pillow and pySerial
 
 ## Set up CAT or antenna assignments on a 2K-FA
 
-1. Close SPE Term and older AmpSuite windows. Extract the ZIP to a new folder and run **M9XDT-AmpSuite-v5.0.2.exe**. Click the intro to skip it.
+1. Close SPE Term and older AmpSuite windows. Extract the ZIP to a new folder and run **M9XDT-AmpSuite-v5.0.3.exe**. Click the intro to skip it.
 2. Leave the radio in receive and the amp in standby. Choose **App settings → Connection → USB / serial**, select the amp’s COM port, press **Done** and **Connect**. F10 also opens the app navigation.
 3. Check that **2K-FA**, **Standby**, **RX** and the intended **INPUT** agree with the amplifier. Check the warning and alarm fields. A reported alarm does not block ordinary menu navigation. TUNE and entering Operate remain separate checked actions.
 4. Open **Amp menu**. This reads the display without sending a setup key. Compare the screen with your amplifier before making a change. If it is missing or differs, the normal SET/navigation keys remain available in RX, including during alarms. The LCD read retries automatically. Watch the physical display before making settings changes; tick **I’m watching the amp’s own LCD** to stop menu mirror requests.
@@ -67,10 +71,9 @@ The amplifier controls its own menu order. A key acknowledgement only confirms r
 ## Front-panel TUNE on the 2K-FA
 
 1. Keep the radio in receive. Check the input, band and TX antenna. Exit SET or Manual Tune **on the amplifier** so its main screen is visible. The LCD viewer can stay open.
-2. Select **TUNE** on the dashboard or in the viewer. In Operate, the prompt includes a switch to Standby. The app checks Standby before sending one SPE TUNE key. It leaves the amp in Standby and never operates PTT.
-3. If the TX antenna reads **1t** or another number followed by **t**, the amp is reporting a tunable antenna. SPE normally excludes its internal ATU in this configuration. On a 2K-FA with a normal antenna where the physical TUNE button works on this same input and band, confirm the front-panel key. Cancel for a motorised antenna or if you are unsure. Never use the internal tuner with another tuner. The key does not change SET → TUN ANT.
-4. Check the actual TUNE light. AmpSuite monitors the TUNE flag on checksum-valid LCD replies throughout a modern-protocol connection, including physical key presses. LCD lamp interpretation was originally verified in the 2K-FA protocol; other models require hardware confirmation. **TUNE acknowledged** confirms only receipt. **TUNE light ON** means the app saw the indicator. When it goes out, verify the result at the amplifier. Follow [SPE’s procedure in section 11.1(d)](https://www.spetlc.com/images/download/2K-FA/EXPERT2K-FA-EN-rev.3.0.pdf#page=30).
-5. If the light is unavailable or not seen, check the physical indicator and the amp’s warning display before taking further action. Check **SET → TUN ANT** for any unintended motorised antenna assignment. If the mirror cannot read the home page, use **Amp menu → I’m watching the amp’s own LCD** only while watching the physical main display.
+2. Select Standby, then click **TUNE** on the dashboard or in the viewer. One click sends one documented SPE TUNE key, with no confirmation dialog and no automatic mode change or PTT. The amplifier decides how to respond.
+3. Warning codes, including antenna SWR, do not prevent TUNE. A reported alarm, TX, bypassed ATU or missing antenna still prevents automatic matching. Check the correct antenna selection and never use the internal tuner with another tuner. On a tunable antenna, follow the amplifier's own front-panel procedure.
+4. AmpSuite mirrors the TUNE flag from checksum-valid LCD replies, including physical key presses. **TUNE acknowledged** confirms receipt only. **TUNE light ON/OFF** reports the actual indicator. A missing or unlit lamp does not manufacture a warning or imply success. All amplifier-reported warnings and alarms remain visible. Follow [SPE’s procedure in section 11.1(d)](https://www.spetlc.com/images/download/2K-FA/EXPERT2K-FA-EN-rev.3.0.pdf#page=30).
 
 **Bypass** is a separate action inside SET → ANTENNA. It toggles the b marker for the highlighted entry. Leave the internal ATU bypassed when using an external tuner. Follow the amplifier’s prompts to save and exit. Never press the front-panel TUNE command on a setup page.
 

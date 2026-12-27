@@ -21,12 +21,22 @@ def screen_frame(title="SETUP", row=3, column=1, flags=0xf801):
 
 class MenuProtocol(unittest.TestCase):
     def test_auto_tune_rechecks_actual_screen_before_using_context_sensitive_key(self):
-        for title in ("SET ANTENNAS ON INPUT 2", "MANUAL TUNE", "SETUP", "UNKNOWN"):
+        for title in ("SET ANTENNAS ON INPUT 2", "MANUAL TUNE", "SETUP"):
             port = fake_port(screen_frame(title), frame(EXAMPLE))
             _, note = link.perform_control(port, "tune", threading.Event(), time.monotonic()+1,
                                            check_home=True)
             self.assertIn("no key sent", note)
             self.assertEqual([c.args[0] for c in port.write.call_args_list], [link.LCD_REQUEST, link.REQUEST])
+
+    def test_direct_tune_no_home_title_or_lamp_off_required(self):
+        for title, flags in (("UNKNOWN", 0xf801), ("Standby", 0xb801)):
+            pkt = frame(EXAMPLE)
+            port = fake_port(screen_frame(title, flags=flags), pkt, bytes.fromhex("AAAAAA010909"), pkt)
+            _, note = link.perform_control(port, "tune", threading.Event(), time.monotonic()+2,
+                                           check_home=True)
+            self.assertEqual(note, "TUNE acknowledged")
+            self.assertEqual([c.args[0] for c in port.write.call_args_list],
+                             [link.LCD_REQUEST, link.REQUEST, bytes.fromhex("555555010909"), link.REQUEST])
 
     def test_remote_keys(self):
         for key, code in (("cat", 14), ("left", 15), ("right", 16), ("set", 17)):

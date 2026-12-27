@@ -185,7 +185,7 @@ class AmpMenu(tk.Toplevel):
         enabled = self.can_press()
         retry = not (self.physical.get() or self.monitor.pending or self.replies is not None)
         bypass = self.can_bypass()
-        auto = bool(status and status[2] == "RX" and not self.monitor.pending and not self.monitor.tune_lit)
+        auto = bool(enabled and not self.monitor.auto_tune_reason())
         state = (heading, title, enabled, retry, bypass, auto, self.monitor.tune_lit)
         if state == self.last_state:
             return

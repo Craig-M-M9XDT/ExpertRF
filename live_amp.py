@@ -20,7 +20,7 @@ from legacy_protocol import (LegacyPort, LegacyTrace, LegacyReplyError, LEGACY_M
                              STARTUP_TIMEOUT, STALE_STATUS_TIMEOUT, SESSION_WATCHDOG_TIMEOUT)
 from meter_appearance import (AppearanceDialog, Wallpaper, load_appearance, FRAME_RATES, RETURN_TIMES, RF_MODES, TEMP_SCALES, METER_LAYOUTS,
                               save_appearance)
-from amp_connection import (BACKLIGHT_KEYS, EMPTY, Endpoint, LEGACY_MODEL, lan_address, normal_display, panel_tune_case,
+from amp_connection import (BACKLIGHT_KEYS, EMPTY, Endpoint, LEGACY_MODEL, lan_address, setup_display, panel_tune_case,
                             read_lcd, tune_context, tune_block_reason, open_endpoint, read_status,
                             perform_control, control_allowed)
 
@@ -64,12 +64,11 @@ class TuneLight:
     """
     def __init__(self, updates):
         self.updates = updates
-        self.until = 0
         self.lit = None
         self.next_read = 0
 
     def start(self):
-        self.until = time.monotonic() + 2
+        # An acknowledgement is not a lamp state or a tuning result.
         self.next_read = 0
 
     def screen_read(self, screen):
@@ -78,21 +77,12 @@ class TuneLight:
         if screen is None:
             if self.lit is not None:
                 self.lit = None
-                self.updates.put((None, "TUNE light unavailable • check the physical panel"))
-            if self.until and now >= self.until:
-                self.until = 0
-                self.updates.put((None, "TUNE light unavailable • check the physical panel"))
+                self.updates.put((None, ""))
             return
         if screen.tune_lit != self.lit:
             previous, self.lit = self.lit, screen.tune_lit
-            if self.lit or previous is True:
-                self.until = 0
             self.updates.put((self.lit, "TUNE light ON" if self.lit else
-                              "TUNE light went out • check the result on the amp" if previous is True else ""))
-        elif self.until and (self.lit or now >= self.until):
-            self.until = 0
-            if not self.lit:
-                self.updates.put((False, "TUNE light not seen • check the amp and SET → TUN ANT"))
+                              "TUNE light OFF" if previous is True else ""))
 
     def observe(self, port, status):
         if status[0] in (LEGACY_MODEL, "1.0K-Taurus") or time.monotonic() < self.next_read:
@@ -112,7 +102,6 @@ def poll(stop, events, endpoint, controls, lights, status_trace=None):
             if isinstance(port, LegacyPort):
                 port.stop = stop
         due = time.monotonic()
-        lcd_seen = False
         lamp = TuneLight(lights)
         while not stop.is_set():
             if endpoint:
@@ -129,7 +118,6 @@ def poll(stop, events, endpoint, controls, lights, status_trace=None):
                         if not cancelled.is_set():
                             try:
                                 screen = read_lcd(port)
-                                lcd_seen = True
                             except ValueError:
                                 screen = None  # Status-only devices still work.
                             lamp.screen_read(screen)
@@ -139,10 +127,7 @@ def poll(stop, events, endpoint, controls, lights, status_trace=None):
                         value, note = perform_control(port, action, stop, argument,
                                                       cancelled=cancelled, model=expected[0],
                                                       expected_tune=tune_context(expected),
-                                                      standby_first=action == "tune" and expected[1] == "Operate",
-                                                      check_home=action == "tune" and not physical and
-                                                                 (lcd_seen or panel_tune_case(expected)),
-                                                      panel_key=action == "tune" and panel_tune_case(expected),
+                                                      check_home=action == "tune",
                                                       on_tune_ack=lamp.start, status_trace=status_trace)
                     except LegacyReplyError as exc:
                         # Only the reply failed. One status refresh may recover
@@ -747,7 +732,7 @@ class Monitor:
             return
         path = filedialog.asksaveasfilename(parent=self.status_window,
                     title="Save raw status diagnostic report",
-                    initialfile="AmpSuite-v5.0.2-Status.txt",
+                    initialfile="AmpSuite-v5.0.3-Status.txt",
                     defaultextension=".txt", filetypes=[("Text report", "*.txt")])
         if not path:
             return
@@ -907,10 +892,6 @@ class Monitor:
             reason = self.auto_tune_reason()
             if reason:
                 hint = "TUNE • " + reason
-            elif panel_tune_case(self.latest):
-                hint = f"TUNE • confirm ANT {self.latest[7]}t on the panel"
-            elif self.latest[1] == "Operate":
-                hint = "TUNE • confirm Standby first"
             else:
                 hint = "TUNE ready"
         self.tune_hint.configure(text=hint, foreground="#4DD87A" if hint == "TUNE ready" else "#FFB84D")
@@ -935,69 +916,28 @@ class Monitor:
         for action, button in self.controls.items():
             if action == "tune":
                 button.configure(text="TUNE • ON" if self.tune_lit else "TUNE")
-                # This opens a checked workflow. Only the worker can send the key.
-                enabled = ready and not restricted and self.latest[2] == "RX" and not self.tune_lit
+                # One click requests one physical key; the worker rechecks state.
+                enabled = ready and not self.auto_tune_reason()
             else:
                 enabled = (ready and (self.menu is None or action in MENU_INDEPENDENT)
                            and control_allowed(action, self.latest))
             button.state(["!disabled"] if enabled else ["disabled"])
 
     def auto_tune_reason(self):
-        reason = tune_block_reason(self.latest, offer_standby=True, panel_key=True)
-        if not reason and self.menu is not None and not self.menu.physical.get():
-            if self.menu.failed:
-                return "Check the physical LCD"
-            if self.menu.last_frame is None or time.monotonic()-self.menu.last_frame > 1:
-                return "Waiting for the amp LCD"
-            if self.menu.screen and self.menu.screen.tune_lit:
-                return "TUNE light already on"
-            if not normal_display(self.menu.screen):
-                return "Exit SET on the amp first"
+        reason = tune_block_reason(self.latest)
+        menu = self.menu
+        if (not reason and menu is not None and not menu.physical.get()
+                and menu.last_frame is not None and time.monotonic()-menu.last_frame <= 1
+                and setup_display(menu.screen)):
+            return "Exit SET on the amp first"
         return reason
 
     def auto_tune(self):
         session = self.feeds.get("amp")
+        if session is None or self.pending or self.legacy_streaming() or self.auto_tune_reason():
+            return
         expected, menu = self.latest, self.menu
-        if not session or self.pending or self.tune_lit or not expected or expected[2] != "RX":
-            return
-        parent = menu or self.panel
-        reason = self.auto_tune_reason()
-        if reason:
-            if expected[9] == "Bypass":
-                help_text = ("The internal ATU is bypassed. To use it, choose Amp menu → SET → ANTENNA, "
-                             "highlight this band and antenna, then use Bypass. Save and exit SET.\n\n"
-                             "Leave bypass on if using an external tuner.")
-            elif expected[9] == "Tunable" and not panel_tune_case(expected):
-                help_text = "The amp excludes its internal ATU for a tunable antenna. Check the antenna assignment."
-            elif menu is not None and not tune_block_reason(expected, offer_standby=True, panel_key=True):
-                help_text = ("Exit setup or Manual Tune on the amplifier and return to its normal display. "
-                             "If the mirror is unavailable, check the amp’s own LCD and select the physical LCD option.")
-            else:
-                help_text = "Verify the selected TX antenna, internal ATU and any warnings on the amplifier."
-            messagebox.showinfo("Front-panel TUNE", f"{reason}\n\n{help_text}\n\nNo key sent.", parent=parent)
-            return
-        physical = bool(menu and menu.physical.get())
-        transition = ("Switch to Standby, verify it, then send one TUNE key? The amp will stay in Standby."
-                      if expected[1] == "Operate" else "Send one TUNE key in Standby?")
-        antenna_check = (f"The amp reports ANT {expected[7]}t. Only continue if this is a normal antenna "
-                         "and the physical TUNE key works here. For a motorised antenna, cancel and "
-                         "check SET → TUN ANT.\n\n" if panel_tune_case(expected) else "")
-        question = (f"{expected[0]}  •  Input {expected[6]}  •  Band ID {expected[3]}  •  ANT {expected[7]}\n\n"
-                    f"{antenna_check}"
-                    "Check the amp is on its normal display, outside SET and Manual Tune. "
-                    "Confirm the correct antenna and no other tuner in use.\n\n"
-                    f"{transition}\n\nYou control PTT. Check the amp’s TUNE indicator first.")
-        if not messagebox.askyesno("Front-panel TUNE", question, parent=parent, default="no"):
-            return
-        if self.feeds.get("amp") is not session or self.menu is not menu:
-            return
-        if (self.pending or self.tune_lit or self.auto_tune_reason() or self.latest[1] != expected[1]
-                or tune_context(self.latest) != tune_context(expected)
-                or (menu and menu.physical.get() != physical)):
-            target = menu.feedback if menu else self.control_note
-            target.configure(text="Amplifier state changed • no key sent")
-            return
-        return self.queue_control("tune", session, expected, menu, physical)
+        return self.queue_control("tune", session, expected, menu)
 
     def request_control(self, action, menu=None):
         if action == "tune":

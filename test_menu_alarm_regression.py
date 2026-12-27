@@ -111,6 +111,70 @@ class FrontPanelAlarmRegression(unittest.TestCase):
         light.screen_read(parse_lcd(screen_frame(flags=0xf801)))
         self.assertFalse(updates.get_nowait()[0])
 
+    def test_monitor_queues_one_tune_without_modal_confirmation(self):
+        from live_amp import Monitor
+        session = {"commands": queue.Queue()}
+        status = parse_status(frame(EXAMPLE.replace(b"N,N", b"S,N")))
+        monitor = SimpleNamespace(feeds={"amp": session}, latest=status, menu=None,
+                                  pending=None, tune_lit=True, legacy_streaming=lambda: False,
+                                  control_note=Mock(), refresh_controls=Mock())
+        monitor.auto_tune_reason = lambda: Monitor.auto_tune_reason(monitor)
+        monitor.queue_control = lambda *args: Monitor.queue_control(monitor, *args)
+        with patch("live_amp.messagebox.askyesno") as confirm, patch("live_amp.messagebox.showinfo") as info:
+            self.assertTrue(Monitor.auto_tune(monitor))
+            Monitor.auto_tune(monitor)  # A pending request cannot enqueue another key.
+        confirm.assert_not_called()
+        info.assert_not_called()
+        action, expires, cancel, expected, physical = session["commands"].get_nowait()
+        self.assertEqual(action, "tune")
+        self.assertEqual(expected[-1], "S / N")
+        self.assertTrue(session["commands"].empty())
+
+    def test_worker_tune_swr_warning_sends_only_single_key(self):
+        from amp_connection import Endpoint
+        from live_amp import poll
+        from test_front_panel import SimulatedAmp
+        amp = SimulatedAmp()
+        amp.data = EXAMPLE.replace(b"N,N", b"S,N")
+        amp.light_on_tune = True
+        stop, events, commands, lights = threading.Event(), queue.Queue(), queue.Queue(), queue.Queue()
+        worker = threading.Thread(target=poll, args=(stop, events, Endpoint("USB", "SIMULATED"),
+                                                    commands, lights), daemon=True)
+        with patch("live_amp.open_endpoint", return_value=amp):
+            worker.start()
+            try:
+                _, status, _, _ = events.get(timeout=3)
+                commands.put(("tune", time.monotonic()+2, None, status, False))
+                while True:
+                    event = events.get(timeout=3)
+                    if event[3]:
+                        self.assertEqual(event[2], "TUNE acknowledged")
+                        self.assertEqual(event[1][-1], "S / N")
+                        break
+                while True:
+                    lit, note = lights.get(timeout=3)
+                    if lit:
+                        self.assertEqual(note, "TUNE light ON")
+                        break
+                self.assertEqual(amp.keys, [bytes.fromhex("555555010909")])
+            finally:
+                stop.set()
+                worker.join(3)
+        self.assertFalse(worker.is_alive())
+
+    def test_no_synthetic_warning_for_missing_or_unlit_tune_indicator(self):
+        from amp_connection import parse_lcd
+        updates = queue.SimpleQueue()
+        light = TuneLight(updates)
+        light.screen_read(parse_lcd(screen_frame(flags=0xf801)))
+        self.assertEqual(updates.get_nowait(), (False, ""))
+        light.start()
+        with patch("live_amp.time.monotonic", return_value=time.monotonic()+10):
+            light.screen_read(parse_lcd(screen_frame(flags=0xf801)))
+            self.assertTrue(updates.empty())
+            light.screen_read(None)
+        self.assertEqual(updates.get_nowait(), (None, ""))
+
     def test_lcd_retry_restores_display_without_touching_keys(self):
         from amp_connection import parse_lcd
         session = {"commands": queue.Queue()}
@@ -118,7 +182,7 @@ class FrontPanelAlarmRegression(unittest.TestCase):
         answers = queue.SimpleQueue()
         answers.put((10., None))
         menu = SimpleNamespace(monitor=SimpleNamespace(latest=status, pending=None, feeds={"amp":session},
-                                  tune_lit=False), session=session, cancelled=threading.Event(),
+                                  tune_lit=False, auto_tune_reason=lambda: ""), session=session, cancelled=threading.Event(),
                     replies=answers, next_request=0., last_frame=None, screen=None, failed=False,
                     physical=SimpleNamespace(get=lambda: False), last_state=None, draw=Mock(),
                     heading=Mock(), state_label=Mock(), auto_tune=Mock(), retry=Mock(), keys={})
