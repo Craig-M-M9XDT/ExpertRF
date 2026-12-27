@@ -1,7 +1,6 @@
 """M9XDT AmpSuite: independent amplifier monitoring, control and firmware tools."""
 
 import argparse
-import sys
 import tkinter as tk
 from platform_ui import ui_font
 from tkinter import messagebox, ttk
@@ -39,15 +38,14 @@ GUIDE = (
 def install_app_icon(root):
     """Set the window icon and default for subsequently created top-levels."""
     assets = app_root() / "assets"
-    png, ico = assets / "AmpSuite.png", assets / "AmpSuite.ico"
-    if sys.platform == "win32" and ico.is_file():
-        root.iconbitmap(str(ico))
-        root.iconbitmap(default=str(ico))
-        return True
-    if png.is_file():
-        root.iconphoto(True, tk.PhotoImage(master=root, file=str(png)))
-        return True
-    return False
+    paths = [assets / f"AmpSuite-{n}.png" for n in (16, 32, 48, 64)]
+    paths.append(assets / "AmpSuite.png")
+    images = [tk.PhotoImage(master=root, file=str(path)) for path in paths if path.is_file()]
+    if not images:
+        return False
+    root.iconphoto(True, *images)
+    root._ampsuite_icons = images
+    return True
 
 
 def app(*, smoke_test=False, skip_intro=False):
