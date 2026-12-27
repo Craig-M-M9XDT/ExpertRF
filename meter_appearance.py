@@ -15,6 +15,7 @@ FRAME_RATES = {"Smooth (60 FPS)": 60, "Balanced (30 FPS)": 30, "Instant (no anim
 RETURN_TIMES = {"Quick (0.6 s)": .6, "Gentle (1.2 s)": 1.2, "Slow (2 s)": 2.0, "Instant": 0.0}
 RF_MODES = ("Instant", "AVG (samples)", "PEP proxy (sample peak)")
 TEMP_SCALES = ("As reported", "°C", "°F")
+METER_LAYOUTS = ("Analogue", "Segmented bars", "RAG fade")
 
 
 def valid_color(value, fallback):
@@ -52,7 +53,7 @@ class Appearance:
             out.image_strength = max(0, min(60, data["image_strength"]))
         if type(data.get("show_trail")) is bool:
             out.show_trail = data["show_trail"]
-        if data.get("layout") in ("Analogue", "Segmented bars"):
+        if data.get("layout") in METER_LAYOUTS:
             out.layout = data["layout"]
         for key, choices in (("motion", tuple(FRAME_RATES)), ("return_time", tuple(RETURN_TIMES)),
                              ("rf_mode", RF_MODES),

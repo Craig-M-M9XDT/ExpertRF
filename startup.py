@@ -1,4 +1,4 @@
-"""AmpSuite startup. Replay Craig's 15-second M9XDT animation without an external player."""
+"""AmpSuite startup. Replay Craig's M9XDT animation in eight seconds without an external player."""
 from io import BytesIO
 import math
 import time
@@ -8,10 +8,16 @@ from pathlib import Path
 from firmware_core import app_root
 from platform_ui import ui_font
 
-SECONDS = 15.0
+SECONDS = 8.0
+DISPLAY_FPS = 30
 FOOT = 54
 DARK = "#08131f"
 CYAN = "#41d8f5"
+
+
+def frame_at(elapsed, count):
+    """Map the complete original animation onto the shorter display interval."""
+    return max(0, min(int(elapsed * count / SECONDS), count - 1))
 
 
 class Intro:
@@ -62,7 +68,7 @@ class Intro:
             c.create_text(66, h+28, text="M9XDT  AmpSuite", anchor="w",
                           fill="#e1f2fc", font=ui_font(12, semibold=True))
             if w >= 690:
-                c.create_text(w//2, h+28, text="SPE EXPERT    /    AMPSUITE 4.8.3",
+                c.create_text(w//2, h+28, text="SPE EXPERT    /    AMPSUITE 5.0 ALPHA 3",
                               fill="#91abc1", font=ui_font(9, mono=True))
             c.create_text(w-18, h+28, text="Esc   /   Skip intro", anchor="e",
                           fill="#b2cce0", font=ui_font(10))
@@ -85,7 +91,7 @@ class Intro:
             return
         try:
             w, h = self.size
-            target = min(int(elapsed * 30), self.movie.n_frames - 1)
+            target = frame_at(elapsed, self.movie.n_frames)
             self.movie.seek(target)
             frame = self.movie.convert("RGB")
             if frame.size != self.size:
@@ -98,7 +104,10 @@ class Intro:
                 amp = 3 + (1 - abs(i-4)/5) * (7 + 4*math.sin(elapsed*10+i))
                 self.canvas.coords(item, 18+4*i, h+28-amp, 18+4*i, h+28+amp)
             self.frames += 1
-            remaining = self.started + (target+1)/30 - time.monotonic()
+            # Cap render attempts at the display cadence, independently of
+            # the original animation's frame indices and compressed duration.
+            next_frame = self.started + (int(elapsed * DISPLAY_FPS) + 1) / DISPLAY_FPS
+            remaining = min(next_frame, self.started + SECONDS) - time.monotonic()
             self.timer = self.root.after(max(1, math.ceil(1000*remaining)), self._tick)
         except (OSError, ValueError, RuntimeError, EOFError, tk.TclError):
             self.close("unavailable")

@@ -6,10 +6,26 @@ import tkinter as tk
 from unittest import TestCase
 from PIL import Image
 
-from startup import Intro
+from startup import Intro, SECONDS, frame_at
 
 
 class ReleaseTests(TestCase):
+    def test_eight_second_playback_uses_full_animation(self):
+        self.assertEqual(SECONDS, 8.0)
+        self.assertEqual(frame_at(0, 450), 0)
+        self.assertEqual(frame_at(4, 450), 225)
+        self.assertEqual(frame_at(7.999, 450), 449)
+        self.assertEqual(frame_at(8, 450), 449)
+
+    def test_eight_second_deadline_closes_intro(self):
+        from unittest.mock import Mock, patch
+        intro = Intro(Mock(), Mock())
+        intro.started = 100.0
+        intro.close = Mock()
+        with patch("startup.time.monotonic", return_value=108.0):
+            intro._tick()
+        intro.close.assert_called_once_with("complete")
+
     def test_intro_timing_and_archive(self):
         base = Path(__file__).resolve().parent / "assets"
         movie = b"".join((base / f"m9xdt.webp.{i:02}").read_bytes() for i in range(4))

@@ -18,6 +18,16 @@ MUTED = "#8EA8C0"
 TEXT = "#C8D8E8"
 CYAN = "#00B4D8"
 AMBER = "#FFB84D"
+GREEN = "#4DD87A"
+RED = "#FF4D4D"
+
+
+def rag_color(fraction):
+    """Decorative RF scale colours, not alarm or protection thresholds."""
+    fraction = max(0.0, min(1.0, fraction))
+    if fraction <= .6:
+        return mix(GREEN, AMBER, fraction/.6)
+    return mix(AMBER, RED, (fraction-.6)/.4)
 
 
 @dataclass(frozen=True)
@@ -246,6 +256,27 @@ class AnalogueMeter(tk.Canvas):
             self.marker = self.create_line(0,0,0,0,fill=ink,width=2,tags="needle")
             self.peak_line = self.create_line(0,0,0,0,fill=self.drag_color,width=2,tags="trail")
 
+    def _fade(self, w, h, ink, muted):
+        """Continuous coloured fill, large numeric value, and thin peak marker."""
+        left, width = 21, max(1, w-42)
+        y0, y1 = max(36, h*.58), max(44, h*.69)
+        self.fade_geometry = (left, width, y0, y1)
+        self.create_rectangle(left, y0, left+width, y1, fill=mix(self.face, ink, .12),
+                              outline="", tags="fade-track")
+        count = 80 if self.index == 0 else 1
+        self.fade_segments = []
+        self.fade_ends = [-1.0]*count
+        if self.position is not None:
+            for i in range(count):
+                color = rag_color(i/max(1, count-1)) if self.index == 0 else self.accent
+                self.fade_segments.append(self.create_rectangle(0, 0, 0, 0, fill=color,
+                                               outline="", tags="fade-fill", state="hidden"))
+            self.peak_line = self.create_line(0,0,0,0,fill=self.drag_color,width=2,tags="trail")
+        self.create_text(left, y1+3, text=f"{self.reading.ticks[0]:g}", fill=muted,
+                         anchor="nw", font=ui_font(8))
+        self.create_text(left+width, y1+3, text=f"{self.reading.ticks[-1]:g}", fill=muted,
+                         anchor="ne", font=ui_font(8))
+
     def _point(self, fraction, scale=1):
         return dial_point(self.dial, fraction, scale)
 
@@ -288,6 +319,26 @@ class AnalogueMeter(tk.Canvas):
             if trail:
                 x = left+width*peak
                 self.coords(self.peak_line, x, y0-3, x, y1+3)
+        elif self.layout == "RAG fade":
+            left, width, y0, y1 = self.fade_geometry
+            n = len(self.fade_segments)
+            for i, item in enumerate(self.fade_segments):
+                start = i/n
+                end = max(start, min(f, (i+1)/n))
+                if self.fade_ends[i] == end:
+                    continue
+                self.fade_ends[i] = end
+                if end > start:
+                    # Adjacent rectangles have no gaps: a smooth gradient.
+                    self.coords(item, left+width*start, y0, left+width*end, y1)
+                    self.itemconfigure(item, state="normal")
+                else:
+                    self.itemconfigure(item, state="hidden")
+            if trail:
+                x = left+width*peak
+                self.coords(self.peak_line, x, y0-3, x, y1+3)
+            if self.index == 0 and self.reading.value is not None:
+                self.itemconfigure("readout", fill=rag_color(self._fraction(self.reading)))
         else:
             cx, cy = self.dial[:2]
             x, y = self._point(f, .96)
@@ -309,16 +360,28 @@ class AnalogueMeter(tk.Canvas):
         self._surface(w, h, ink, muted)
         self.create_text(17, 20, anchor="w", text=reading.title, fill=ink,
                          font=ui_font(10, bold=True))
-        if reading.note:
+        if reading.note and self.layout != "RAG fade":
             self.create_text(w-17, 20, anchor="e", text=reading.note,
                              fill=AMBER if reading.note == "Outside scale" else muted,
                              font=ui_font(8))
         self.trail_visible = self.peak_position = None
         if self.layout == "Segmented bars":
             self._bars(w,h,ink,muted)
+        elif self.layout == "RAG fade":
+            self._fade(w,h,ink,muted)
         else:
             self._analogue(w,h,ink,muted)
-        self.create_text(w/2,h-21,text=reading.readout,fill=self.accent if reading.value is not None else MUTED,
-                         font=ui_font(13, mono=True, bold=True), tags="readout")
+        if self.layout == "RAG fade":
+            size = max(12, min(33, int(w*.085), int(h*.22)))
+            self.create_text(w/2, h*.40, text=reading.readout,
+                             fill=self.accent if reading.value is not None else muted,
+                             font=ui_font(size, mono=True, bold=True), tags="readout")
+            if reading.note:
+                self.create_text(w/2, h-21, text=reading.note,
+                                 fill=AMBER if reading.note == "Outside scale" else MUTED,
+                                 font=ui_font(9))
+        else:
+            self.create_text(w/2,h-21,text=reading.readout,fill=self.accent if reading.value is not None else MUTED,
+                             font=ui_font(13, mono=True, bold=True), tags="readout")
         self._paint()
 

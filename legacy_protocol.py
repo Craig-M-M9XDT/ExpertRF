@@ -24,6 +24,14 @@ POLL_SPACING = .16
 REPLY_TIMEOUT = 1.0
 PASSIVE_TIMEOUT = .4
 STARTUP_TIMEOUT = 6.0
+# A control may require a precheck, key reply and status refresh, plus
+# one read-only recovery. The UI must not close the port mid-transaction.
+STALE_STATUS_TIMEOUT = 1.5
+SESSION_WATCHDOG_TIMEOUT = 5.5
+
+
+class LegacyReplyError(ValueError):
+    """Reply missing, rejected or malformed; the serial handle may still work."""
 
 
 class LegacyTrace:
@@ -56,7 +64,7 @@ class LegacyTrace:
             lines = self._initial + list(self._lines)
             dropped = self._dropped
         return "\n".join((
-            "M9XDT AmpSuite v5.0 Alpha — Original 1K-FA serial diagnostics",
+            "M9XDT AmpSuite v5.0 Alpha 3 — Original 1K-FA serial diagnostics",
             f"Platform: {platform.system()} {platform.release()}; Python {platform.python_version()}",
             f"Port: {self.address}; mode: {self.requested_mode}",
             "Local capture only. TX/RX are hexadecimal bytes; times UTC.",
@@ -201,7 +209,7 @@ class LegacyPort:
                         code = payload[0]
                         self._log("REPLY", f"Short response 0x{code:02X}")
                         if code != 6:
-                            raise ValueError({0x15: "Original 1K-FA NAK", 0xff: "Original 1K-FA unknown command"}.get(
+                            raise LegacyReplyError({0x15: "Original 1K-FA NAK", 0xff: "Original 1K-FA unknown command"}.get(
                                 code, f"Original 1K-FA unexpected short response 0x{code:02X}"))
                         if status_only:
                             problem = "Original 1K-FA ACK received but no status"
@@ -233,7 +241,7 @@ class LegacyPort:
             if self._cancelled():
                 raise ValueError("Original 1K-FA request cancelled")
             if not received:
-                raise ValueError("No RX bytes — No complete original 1K-FA response")
+                raise LegacyReplyError("No RX bytes — No complete original 1K-FA response")
             if problem == "No complete original 1K-FA response":
                 if self.wire.bad_checksum > counts[1]:
                     problem = "Original 1K-FA reply checksum failed"
@@ -241,8 +249,9 @@ class LegacyPort:
                     problem = "Unexpected original 1K-FA packet length"
                 else:
                     problem = "RX bytes received, but no complete original 1K-FA response"
-            self.wire.expire_fragment()
-            raise ValueError(problem)
+            if not self.streaming:
+                self.wire.expire_fragment()
+            raise LegacyReplyError(problem)
         finally:
             self._log("RX", raw.hex(" ").upper() if raw else "(no bytes)")
             after = (self.wire.bad_length, self.wire.bad_checksum, self.wire.noise)
@@ -298,6 +307,7 @@ class LegacyPort:
         return parse_legacy_status(packet)
 
     def control(self, action, stop, expires, *, cancelled=None, model=None, expected_tune=None, **unused):
+        self._log("CONTROL", f"{action}: precheck")
         status = self.status(control_check=True)
         def expired():
             return stop.is_set() or time.monotonic()>expires or (cancelled is not None and cancelled.is_set())
@@ -315,10 +325,12 @@ class LegacyPort:
             time.sleep(max(0,self.last_write+POLL_SPACING-time.monotonic()))
         if expired():
             return status, "Request expired"
+        self._log("CONTROL", f"{action}: send once; awaiting reply")
         packet = self._exchange(key_frame(action), expires=expires, cancelled=cancelled)
         if packet[3] == 1:
             if packet[4] != 6:
                 raise ValueError("Original 1K-FA rejected key")
+            self._log("CONTROL", f"{action}: ACK; read-only status refresh")
             result = self.status(control_check=True)
         else:
             result = parse_legacy_status(packet)

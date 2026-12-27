@@ -1,6 +1,6 @@
 import unittest
 
-from analogue_meters import DEMO_STATUS, meter_readings, number, scaled_fraction
+from analogue_meters import DEMO_STATUS, meter_readings, number, scaled_fraction, rag_color, GREEN, AMBER, RED
 
 
 def status(**values):
@@ -11,6 +11,21 @@ def status(**values):
 
 
 class MeterTests(unittest.TestCase):
+    def test_rag_fade_color_interpolation(self):
+        self.assertEqual(rag_color(-1), GREEN)
+        self.assertEqual(rag_color(0), GREEN)
+        self.assertEqual(rag_color(.6), AMBER)
+        self.assertEqual(rag_color(1), RED)
+        self.assertEqual(rag_color(2), RED)
+        self.assertNotIn(rag_color(.3), (GREEN, AMBER, RED))
+        self.assertNotIn(rag_color(.8), (GREEN, AMBER, RED))
+        for model, level, watts, expected in (("2K-FA", "L", 360, AMBER),
+                                               ("2K-FA", "H", 1440, AMBER),
+                                               ("1.5K-FA", "H", 1500, RED)):
+            reading = meter_readings(status(f0=model, f5=level, f4=str(watts)))[0]
+            self.assertEqual(rag_color(scaled_fraction(reading.value, reading.ticks[0],
+                                                        reading.ticks[-1])), expected)
+
     def test_disconnected(self):
         gauges = meter_readings(None)
         self.assertEqual(len(gauges), 5)

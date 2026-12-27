@@ -14,7 +14,7 @@ from legacy_editor import add_legacy_tab
 from startup import Intro
 
 
-TITLE = "M9XDT AmpSuite v5.0 Alpha 1"
+TITLE = "M9XDT AmpSuite v5.0 Alpha 3"
 COPYRIGHT = "Copyright © 2026 Craig Magee (M9XDT). All rights reserved."
 PAYPAL = "https://paypal.me/CraigM9XDT"
 SPE_SUPPORT = "https://www.spetlc.com/en/download-3kfa-uk.html"
@@ -28,7 +28,7 @@ GUIDE = (
     ("Navigation", "The menu hides after five seconds away from it. Hover at the top edge or press F10 to show it. F11 opens or exits full screen, and Pin menu keeps navigation visible."),
     ("Open a local package", "Keep your original. Open PK1–PK5 or select a package inside a ZIP. Esc skips the startup animation."),
     ("Check the identified release", "Known identifies a catalogued layout. Auto matches table structure only. Confirm the hardware and revision independently. Ambiguous or damaged tables stay read-only."),
-    ("Apply the continuous HF preset", "Choose the standard preset or the split option, then apply. Split starts the 10 m operating rows at 26.001 MHz and CAT ID 09 at 27.900 MHz. The amp keeps its existing labels."),
+    ("Apply the continuous HF preset", "Apply the standard continuous HF preset. The separate 11 m split preset has been removed. The amp keeps its existing labels; the original file is not changed."),
     ("Save an experimental copy", "Save to a new filename. The editor verifies the bytes it wrote. That check cannot establish how an amplifier will behave."),
     ("Live amplifier", "Choose App settings → Connection, then Connect. Exit SET and press TUNE in RX. Confirm the switch to Standby if prompted. Verify the TUNE indicator before using PTT. To change bypass, open Amp menu → SET → ANTENNA, highlight the slot and use Bypass. Follow the amp’s prompts to save and exit."),
     ("Use SPE’s own update utility separately", "Consult SPE for firmware and update procedures for your exact amplifier. Check the permitted frequency range and equipment limits before transmitting."),
@@ -110,7 +110,7 @@ def app(*, smoke_test=False, skip_intro=False):
                     font=ui_font(8, semibold=True), padding=(0, 1))
 
     install_rounded_styles(root, style)
-    shell = AppShell(root, "AmpSuite v5.0 Alpha 1")
+    shell = AppShell(root, "AmpSuite v5.0 Alpha 3")
     notebook = shell.deck
     monitor = Monitor(notebook)
     editor = add_legacy_tab(notebook, local_only=True, on_image=monitor.set_image)

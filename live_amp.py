@@ -15,14 +15,31 @@ from analogue_meters import AnalogueMeter, meter_readings, DEMO_STATUS, rf_readi
 from platform_ui import serial_field
 from meter_samples import MeterSamples
 from amp_menu import AmpMenu
-from legacy_protocol import LegacyPort, LegacyTrace, LEGACY_MODES, STARTUP_TIMEOUT
-from meter_appearance import (AppearanceDialog, Wallpaper, load_appearance, FRAME_RATES, RETURN_TIMES, RF_MODES, TEMP_SCALES,
+from legacy_protocol import (LegacyPort, LegacyTrace, LegacyReplyError, LEGACY_MODES,
+                             STARTUP_TIMEOUT, STALE_STATUS_TIMEOUT, SESSION_WATCHDOG_TIMEOUT)
+from meter_appearance import (AppearanceDialog, Wallpaper, load_appearance, FRAME_RATES, RETURN_TIMES, RF_MODES, TEMP_SCALES, METER_LAYOUTS,
                               save_appearance)
 from amp_connection import (BACKLIGHT_KEYS, EMPTY, Endpoint, LEGACY_MODEL, lan_address, normal_display, panel_tune_case,
                             read_lcd, tune_context, tune_block_reason, open_endpoint, read_status,
                             perform_control, control_allowed)
 
 POLL_INTERVAL = .2
+LEGACY_RECOVERING = "Recovering legacy status"
+
+
+def recover_legacy_status(port, stop, events, error):
+    """One read-only recovery on the same established handle; never replay keys."""
+    if not isinstance(port, LegacyPort) or not port.established or stop.is_set():
+        raise error
+    port._log("RECOVERY", f"{error}; one read-only status attempt, no mode or key replay")
+    events.put((time.monotonic(), None, f"{LEGACY_RECOVERING}: {error}", False))
+    try:
+        value = read_status(port)
+    except (OSError, ValueError) as exc:
+        port._log("RECOVERY FAILED", str(exc))
+        raise
+    port._log("RECOVERY", "Fresh validated status restored")
+    return value
 # These controls do not edit or navigate the current setup page.
 MENU_INDEPENDENT = {"standby", *BACKLIGHT_KEYS}
 
@@ -115,6 +132,19 @@ def poll(stop, events, endpoint, controls, lights):
                                                                  (lcd_seen or panel_tune_case(expected)),
                                                       panel_key=action == "tune" and panel_tune_case(expected),
                                                       on_tune_ack=lamp.start)
+                    except LegacyReplyError as exc:
+                        # Only the reply failed. One status refresh may recover
+                        # the existing session, but the command is never replayed.
+                        try:
+                            value = recover_legacy_status(port, stop, events, exc)
+                        except (ValueError, OSError) as recovery_error:
+                            message = f"{exc}; recovery failed: {recovery_error}"
+                            if endpoint.trace is not None:
+                                endpoint.trace.record("COMMAND ERROR", message)
+                            events.put((time.monotonic(), None,
+                                        "Command outcome uncertain: " + message, True))
+                            return
+                        note = "Command unconfirmed • fresh status restored; key not retried"
                     except (ValueError, OSError) as exc:
                         # The key may have reached the amplifier. Never resend.
                         if endpoint.trace is not None:
@@ -128,7 +158,10 @@ def poll(stop, events, endpoint, controls, lights):
                     due = time.monotonic() + POLL_INTERVAL
                 else:
                     started = time.monotonic()
-                    value = read_status(port)
+                    try:
+                        value = read_status(port)
+                    except LegacyReplyError as exc:
+                        value = recover_legacy_status(port, stop, events, exc)
                     events.put((time.monotonic(), value, "", False))
                     due = max(started + POLL_INTERVAL, time.monotonic() + .02)
                 if not stop.is_set():
@@ -330,7 +363,7 @@ class Monitor:
         if not FRAME_RATES[self.appearance.motion]:
             self.return_time.configure(state="disabled")
         self.return_time.bind("<<ComboboxSelected>>", self.change_display)
-        self.meter_layout = ttk.Combobox(options, values=("Analogue", "Segmented bars"),
+        self.meter_layout = ttk.Combobox(options, values=METER_LAYOUTS,
                                          state="readonly", width=18)
         self.meter_layout.set(self.appearance.layout)
         self.meter_layout.bind("<<ComboboxSelected>>", self.change_meter_layout)
@@ -584,7 +617,7 @@ class Monitor:
             serial_label, serial_hint = serial_field()
             self.endpoint_label.configure(text=serial_label)
             if self.transport.get() == "Original 1K-FA RS-232":
-                self.connection_hint.configure(text="Original 1K-FA only: 9600 baud, 8N1. Use a data-only RS-232 cable with DTR (pin 4) disconnected. Turn the amplifier on manually. Auto tries polling, then continuous monitoring. Stream mode is read-only. Export a diagnostic report even if the connection fails.")
+                self.connection_hint.configure(text="Original 1K-FA only: 9600 baud, 8N1. Use a data-only RS-232 cable with DTR (pin 4) disconnected. Turn the amplifier on manually. Auto listens first, then polls once if silent. Stream mode is read-only. Export a diagnostic report even if the connection fails.")
             else:
                 self.connection_hint.configure(text=serial_hint)
             self.browser.grid_remove()
@@ -631,7 +664,8 @@ class Monitor:
         lights = queue.SimpleQueue()
         worker = threading.Thread(target=poll, args=(stop, events, endpoint, commands, lights), daemon=True)
         self.feeds[key] = {"stop": stop, "events": events, "commands": commands,
-                           "lights": lights, "stamp": time.monotonic(), "thread": worker}
+                           "lights": lights, "stamp": time.monotonic(), "thread": worker,
+                           "established": False}
         worker.start()
 
     def stop_feed(self, key):
@@ -1064,7 +1098,15 @@ class Monitor:
                     self.refresh_controls()
             if result:
                 stamp, data, error, command_result = result
+                if (key == "amp" and data is None and error.startswith(LEGACY_RECOVERING)
+                        and self.endpoint and self.endpoint.transport == "LEGACY"):
+                    # Keep the last-success timestamp: recovery is bounded,
+                    # and stale telemetry must not authorise a new command.
+                    self.display(None, error, stamp)
+                    continue
                 feed["stamp"] = stamp if data is not None else None
+                if data is not None:
+                    feed["established"] = True
                 if key == "amp" and data is None:
                     if self.endpoint and self.endpoint.transport == "LEGACY":
                         self.connection_error.configure(text=error + " • Export the RS-232 diagnostic report.")
@@ -1078,8 +1120,8 @@ class Monitor:
                                                 "Amp menu opens SET and navigation keys • use standby RX with no warnings or alarms.")
             elif feed["stamp"] and time.monotonic()-feed["stamp"] > (
                     STARTUP_TIMEOUT if key == "amp" and self.endpoint and self.endpoint.transport == "LEGACY"
-                    and self.latest is None else 1.5 if key == "amp" and self.endpoint
-                    and self.endpoint.transport == "LEGACY" else 3):
+                    and not feed.get("established") else SESSION_WATCHDOG_TIMEOUT
+                    if key == "amp" and self.endpoint and self.endpoint.transport == "LEGACY" else 3):
                 if key == "amp":
                     if self.endpoint and self.endpoint.trace is not None:
                         self.endpoint.trace.record("ERROR", "Status lost • reconnect manually")
@@ -1090,6 +1132,13 @@ class Monitor:
                 feed["stamp"] = None
             elif key == "amp" and not feed["thread"].is_alive():
                 self.disconnected("Connection closed")
+                continue
+            elif (key == "amp" and self.endpoint and self.endpoint.transport == "LEGACY"
+                  and self.latest is not None and feed.get("established") and feed["stamp"]
+                  and time.monotonic()-feed["stamp"] > STALE_STATUS_TIMEOUT):
+                # Longer transaction watchdog, not longer permission to use
+                # obsolete power, alarm or mode information.
+                self.display(None, "Waiting for fresh legacy status…")
                 continue
             else:
                 continue

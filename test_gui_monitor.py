@@ -252,6 +252,27 @@ class GuiTests(unittest.TestCase):
             m.refresh_meters()
             self.assertEqual(m.meters[0].reading.readout,"1.080 kW")
 
+    def test_rag_fade_layout_uses_gradient_and_offline_blank(self):
+        from analogue_meters import rag_color, make_reading
+        m = self.monitor
+        m.appearance.layout = "RAG fade"
+        with patch("live_amp.save_appearance"):
+            m.apply_appearance()
+        meter = m.meters[0]
+        meter.set_reading(make_reading("RF OUTPUT", (0, 600, 1200, 1800, 2400), 1440, "W"))
+        self.assertEqual(m.meter_layout.get(), "RAG fade")
+        fills = meter.find_withtag("fade-fill")
+        self.assertEqual(len(fills), 80)
+        self.assertEqual(meter.itemcget(fills[0], "fill"), rag_color(0))
+        self.assertEqual(meter.itemcget(fills[-1], "fill"), rag_color(1))
+        self.assertEqual(meter.itemcget("readout", "fill"), rag_color(.6))
+        self.assertEqual(meter.itemcget(fills[-1], "state"), "hidden")
+        meter.set_reading(make_reading("RF OUTPUT", (0, 600, 1200, 1800, 2400), 2400, "W"))
+        self.assertEqual(meter.itemcget(fills[-1], "state"), "normal")
+        meter.set_reading(make_reading("RF OUTPUT", (0, 600, 1200, 1800, 2400), None, "W"))
+        self.assertFalse(meter.find_withtag("fade-fill"))
+        self.assertEqual(meter.itemcget("readout", "text"), "—")
+
     def test_legacy_visible_row_order(self):
         tab = add_legacy_tab(self.notebook, local_only=True)
         fields = next(child for child in tab.winfo_children() if isinstance(child, ttk.LabelFrame))
@@ -259,3 +280,11 @@ class GuiTests(unittest.TestCase):
                  for child in fields.winfo_children()
                  if isinstance(child, ttk.Label) and int(child.grid_info()["column"]) == 0}
         self.assertEqual([names[i] for i in (1,2,3,4)], ["160 m", "80 m", "60 m", "40 m"])
+        def descendants(widget):
+            for child in widget.winfo_children():
+                yield child
+                yield from descendants(child)
+        texts = [child.cget("text") for child in descendants(tab)
+                 if isinstance(child, (ttk.Button, ttk.Checkbutton))]
+        self.assertIn("Apply continuous HF preset", texts)
+        self.assertNotIn("11 m split preset", texts)

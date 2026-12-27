@@ -136,7 +136,6 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
             present = enabled and image.cat_for(band) and image.sub_for(band)
             for widget in group:
                 widget.configure(state="normal" if present else "disabled")
-        split_button.configure(state=state)
         preset_button.configure(state=state)
         apply_button.configure(state=state)
         save_button.configure(state=state)
@@ -225,7 +224,6 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
             show({"error": str(exc)})
             messagebox.showerror("Package analysis failed", str(exc))
             return
-        split.set(False)
         current.update(path=Path(path), report=report, image=None)
         if report["editing_allowed"]:
             try:
@@ -320,13 +318,9 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
     def apply_preset():
         try:
             candidate = edited_image()
-            if split.get():
-                candidate.split_hf()
-            else:
-                candidate.continuous_hf(27000)
+            candidate.continuous_hf()
             preview(candidate)
-            status.set("Preset applied in memory. 10 m operating starts at 26.001 MHz, CAT ID 09 at 27.900 MHz. No LCD relabelling."
-                       if split.get() else "Continuous HF applied in memory. 1.800–29.999 MHz with a 27.000 / 27.001 MHz crossover.")
+            status.set("Standard continuous HF applied to the loaded copy; no separate 11 m split.")
         except ValueError as exc:
             messagebox.showerror("Preset rejected", str(exc))
 
@@ -365,18 +359,6 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
         except OSError as exc:
             messagebox.showerror("Export failed", str(exc))
 
-    split = tk.BooleanVar(value=False)
-    if local_only:
-        split_button = ttk.Checkbutton(chooser, text="11 m split preset", variable=split, state="disabled")
-        split_button.grid(row=0, column=2, sticky="e")
-    else:
-        split_button = ttk.Checkbutton(actions, text="11 m split preset", variable=split, state="disabled")
-        split_button.grid(row=0, column=3)
-    def hint(*_):
-        if current["image"]:
-            status.set("Apply preset for 10 m operating from 26.001 MHz and CAT ID 09 from 27.900 MHz. LCD labels stay original."
-                       if split.get() else "Apply preset for the standard 27.000 / 27.001 MHz crossover.")
-    split.trace_add("write", hint)
     preset_button = ttk.Button(actions, text="Apply continuous HF preset", command=apply_preset, state="disabled")
     preset_button.grid(row=0, column=0, padx=(0, 8))
     apply_button = ttk.Button(actions, text="Validate entered edges", command=apply_fields, state="disabled")

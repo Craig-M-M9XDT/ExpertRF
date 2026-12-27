@@ -34,6 +34,14 @@ class AppearanceTests(unittest.TestCase):
             self.assertEqual(invalid.accents[:2],["#00B4D8","#112233"])
             self.assertEqual(invalid.image_strength,60)
 
+    def test_rag_fade_preferences_roundtrip(self):
+        with TemporaryDirectory() as directory:
+            target = Path(directory)/"appearance.json"
+            settings = Appearance(layout="RAG fade")
+            save_appearance(settings, target)
+            self.assertEqual(load_appearance(target).layout, "RAG fade")
+            self.assertEqual(Appearance.from_dict({"layout": "invalid"}).layout, "Analogue")
+
     def test_native_paths_and_fonts_keep_legacy_preferences(self):
         with TemporaryDirectory() as directory:
             home = Path(directory)
