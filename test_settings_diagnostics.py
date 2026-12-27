@@ -44,7 +44,7 @@ class SettingsDiagnostics(unittest.TestCase):
             with patch('live_amp.filedialog.asksaveasfilename',return_value=str(path)) as save, patch('live_amp.messagebox.showinfo'):
                 Monitor.export_status_report(m)
             self.assertIs(save.call_args.kwargs['parent'],m.settings)
-            self.assertEqual(path.read_text(),m.status_history.report())
+            self.assertEqual(path.read_text(encoding="utf-8"),m.status_history.report())
 
     def test_empty_view_disabled_and_rejected_frames_visible(self):
         m=self.make_monitor()
