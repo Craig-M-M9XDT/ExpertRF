@@ -65,6 +65,48 @@ class ConnectionTests(unittest.TestCase):
             self.assertFalse(control_allowed(action, None))
         self.assertFalse(control_allowed("unknown", standby))
 
+    def test_operate_swr_warning_without_alarm_sends_one_mode_key(self):
+        before = frame(EXAMPLE.replace(b"N,N,", b"S,N,"))
+        after = frame(EXAMPLE.replace(b"N,N,", b"S,N,").replace(b"S,R", b"O,R"))
+        self.assertTrue(control_allowed("operate", parse_status(before)))
+        port = fake_port(before, bytes.fromhex("AAAAAA010D0D"), after)
+        result, note = perform_control(port, "operate", threading.Event(), time.monotonic()+2)
+        self.assertEqual(result[1:3], ("Operate", "RX"))
+        self.assertEqual(result[-1], "S / N")
+        self.assertIn("Acknowledged", note)
+        self.assertEqual([x.args[0] for x in port.write.call_args_list],
+                         [REQUEST, bytes.fromhex("555555010D0D"), REQUEST])
+
+    def test_operate_swr_warning_does_not_override_alarm_or_tx(self):
+        start = EXAMPLE.replace(b"N,N,", b"S,N,")
+        for payload in (start.replace(b"S,N,", b"S,S,"), start.replace(b"S,N,", b"S,A,"),
+                        start.replace(b"S,N,", b"O,N,"), start.replace(b"S,R", b"S,T"),
+                        start.replace(b"S,R", b"O,R")):
+            with self.subTest(payload=payload):
+                pkt = frame(payload)
+                self.assertFalse(control_allowed("operate", parse_status(pkt)))
+                port = fake_port(pkt)
+                perform_control(port, "operate", threading.Event(), time.monotonic()+2)
+                port.write.assert_called_once_with(REQUEST)
+
+    def test_operate_rechecks_confirmed_antenna_selection(self):
+        original = frame(EXAMPLE.replace(b"N,N,", b"S,N,"))
+        pkt = frame(EXAMPLE.replace(b"N,N,", b"S,N,").replace(b"1a", b"2a"))
+        port = fake_port(pkt)
+        _, note = perform_control(port, "operate", threading.Event(), time.monotonic()+2,
+                                  expected_tune=tune_context(parse_status(original)))
+        self.assertIn("selection changed", note)
+        port.write.assert_called_once_with(REQUEST)
+
+    def test_operate_ack_is_not_proof_of_mode_change(self):
+        before = frame(EXAMPLE.replace(b"N,N,", b"S,N,"))
+        port = fake_port(before, bytes.fromhex("AAAAAA010D0D"), before)
+        result, note = perform_control(port, "operate", threading.Event(), time.monotonic()+2)
+        self.assertEqual(result[1], "Standby")
+        self.assertIn("requested mode not confirmed", note)
+        self.assertEqual([x.args[0] for x in port.write.call_args_list],
+                         [REQUEST, bytes.fromhex("555555010D0D"), REQUEST])
+
     def test_extra_keys_require_standby_and_atU_context(self):
         from amp_connection import COMMANDS
         standby = parse_status(frame(EXAMPLE))

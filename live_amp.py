@@ -732,7 +732,7 @@ class Monitor:
             return
         path = filedialog.asksaveasfilename(parent=self.status_window,
                     title="Save raw status diagnostic report",
-                    initialfile="AmpSuite-v5.0.3-Status.txt",
+                    initialfile="AmpSuite-v5.0.4-Status.txt",
                     defaultextension=".txt", filetypes=[("Text report", "*.txt")])
         if not path:
             return
@@ -964,10 +964,18 @@ class Monitor:
                     target = menu.feedback if menu is not None and self.menu is menu else self.control_note
                     target.configure(text="Tuning selection changed • no key sent")
                 return
-        if action == "operate" and not messagebox.askyesno("Enter operate mode",
-                "Confirm the connected amplifier, antenna and radio are ready. This enables amplification when the radio transmits.",
-                parent=self.panel):
-            return
+        if action == "operate":
+            prompt = ("Confirm the connected amplifier, antenna and radio are ready. "
+                      "This enables amplification when the radio transmits.")
+            if expected[-1] == "S / N":
+                prompt += ("\n\nThe amplifier reports an antenna SWR warning but no alarm. "
+                           "Verify the correct antenna and acceptable SWR before proceeding.")
+            if not messagebox.askyesno("Enter operate mode", prompt, parent=self.panel):
+                return
+            if (self.feeds.get("amp") is not session or not self.latest
+                    or tune_context(self.latest) != tune_context(expected)):
+                self.control_note.configure(text="Amplifier selection changed • no key sent")
+                return
         if action in ("inductance_down", "inductance_up", "capacitance_down", "capacitance_up"):
             if not messagebox.askyesno("Manual ATU key",
                 "Confirm the amplifier is in the appropriate manual ATU adjustment context. "

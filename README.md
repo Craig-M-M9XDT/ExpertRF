@@ -1,8 +1,12 @@
-# M9XDT AmpSuite v5.0.3
+# M9XDT AmpSuite v5.0.4
 
-Windows x64 direct front-panel TUNE test prerelease. Stable [v5.0](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.0) remains available. Earlier releases remain available for fallback: [v4.8.3](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.3) and [v4.8.5 diagnostic prerelease](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.5). Original 1K-FA support and firmware editing remain experimental.
+Windows x64 OPERATE/SWR-warning diagnostic test prerelease. Stable [v5.0](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.0) remains available. Earlier releases remain available for fallback: [v4.8.3](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.3) and [v4.8.5 diagnostic prerelease](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.5). Original 1K-FA support and firmware editing remain experimental.
 
 Based on v4.8.5 diagnostics. v5.0 introduces a persistent legacy parser, status-family identification, structured CAT report logging and a bounded passive-first connection. It also adds bounded status recovery, command-stage diagnostics and a longer transaction watchdog without extending valid telemetry lifetime. v5.0.1 restores ordinary modern-protocol control access in RX during alarms and mirrors the TUNE indicator from LCD replies. Synthetic tests do not prove physical communication on the original 1K-FA; hardware testing is still required.
+
+### v5.0.4 — OPERATE with an antenna SWR warning
+
+Based on v5.0.3. A reported S / N (antenna SWR warning / no alarm) no longer greys out OPERATE in Standby/RX. The existing explicit readiness confirmation also identifies the reported warning. Verify the antenna, acceptable SWR and readiness before confirming. AmpSuite sends one documented Standby/Operate key (0x0D) and reads back the actual mode. Fresh status, the confirmed antenna/selection, RX and no alarm remain mandatory; other warning codes continue to block entering Operate. No PTT, automatic transition, alarm clear or override of amplifier protection is sent. All reported warning/ alarm codes remain visible and the raw status diagnostics, TUNE behavior and dashboard are unchanged.
 
 ### v5.0.3 — direct front-panel TUNE
 
@@ -41,7 +45,7 @@ All new coverage is synthetic; no live hardware was connected. Use the original 
 
 ## Remote power
 
-A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; no universal wake signal is sent by v5.0.3. See [remote power investigation](docs/REMOTE_POWER.md).
+A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; no universal wake signal is sent by v5.0.4. See [remote power investigation](docs/REMOTE_POWER.md).
 
 ## Existing dashboard features
 
@@ -59,7 +63,7 @@ The portable executable is unsigned and includes Python, Tk, Pillow and pySerial
 
 ## Set up CAT or antenna assignments on a 2K-FA
 
-1. Close SPE Term and older AmpSuite windows. Extract the ZIP to a new folder and run **M9XDT-AmpSuite-v5.0.3.exe**. Click the intro to skip it.
+1. Close SPE Term and older AmpSuite windows. Extract the ZIP to a new folder and run **M9XDT-AmpSuite-v5.0.4.exe**. Click the intro to skip it.
 2. Leave the radio in receive and the amp in standby. Choose **App settings → Connection → USB / serial**, select the amp’s COM port, press **Done** and **Connect**. F10 also opens the app navigation.
 3. Check that **2K-FA**, **Standby**, **RX** and the intended **INPUT** agree with the amplifier. Check the warning and alarm fields. A reported alarm does not block ordinary menu navigation. TUNE and entering Operate remain separate checked actions.
 4. Open **Amp menu**. This reads the display without sending a setup key. Compare the screen with your amplifier before making a change. If it is missing or differs, the normal SET/navigation keys remain available in RX, including during alarms. The LCD read retries automatically. Watch the physical display before making settings changes; tick **I’m watching the amp’s own LCD** to stop menu mirror requests.

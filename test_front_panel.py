@@ -43,7 +43,8 @@ class SimulatedAmp:
             elif code == 9 and self.light_on_tune:
                 self.screen = screen_frame("Standby", flags=0xb801)
             elif code == 13 and self.accept_standby:
-                self.data = self.data.replace(b"O,R", b"S,R")
+                self.data = (self.data.replace(b"O,R", b"S,R") if b"O,R" in self.data
+                             else self.data.replace(b"S,R", b"O,R"))
             elif code == 17:
                 self.screen = screen_frame("SETUP")
             elif code in (15, 16):
@@ -142,6 +143,28 @@ class PanelWorkflow(unittest.TestCase):
             self.wait_for(lambda: menu.can_press() and menu.screen and page in menu.screen.lines[0])
         self.assertEqual([k[4] for k in self.amp.keys], [17, 16, 15])
         self.assertTrue(self.m.controls["operate"].instate(["disabled"]))
+
+    def test_operate_available_with_swr_warning_but_not_alarm(self):
+        self.amp.data = EXAMPLE.replace(b"N,N", b"S,N")
+        self.m.connect.invoke()
+        self.wait_for(lambda: self.m.latest and self.m.latest[-1] == "S / N")
+        key = self.m.controls["operate"]
+        self.assertFalse(key.instate(["disabled"]))
+        with patch("live_amp.messagebox.askyesno", return_value=False) as confirm:
+            key.invoke()
+            self.assertFalse(self.amp.keys)
+            self.assertIn("antenna SWR warning", confirm.call_args.args[1])
+        with patch("live_amp.messagebox.askyesno", return_value=True):
+            key.invoke()
+            self.wait_for(lambda: self.m.latest[1] == "Operate" and not self.m.pending)
+        self.assertEqual(self.amp.keys, [bytes.fromhex("555555010D0D")])
+        self.assertEqual(self.m.latest[-1], "S / N")
+        self.assertIn("Antenna SWR warning", self.m.warning_description.cget("text"))
+        self.m.controls["standby"].invoke()
+        self.wait_for(lambda: self.m.latest[1] == "Standby" and not self.m.pending)
+        self.amp.data = self.amp.data.replace(b"S,N", b"S,S")
+        self.wait_for(lambda: self.m.latest[-1] == "S / S")
+        self.assertTrue(key.instate(["disabled"]))
 
     def test_raw_status_window_and_descriptions_follow_fresh_frames(self):
         self.amp.data = EXAMPLE.replace(b"N,N", b"S,N")

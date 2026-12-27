@@ -312,7 +312,10 @@ def control_allowed(action, status):
         # Inside SET / ANTENNA the very same key edits the highlighted slot.
         return status[1] == "Standby" and status[-1] == "N / N"
     if action == "operate":
-        return status[1] == "Standby" and status[-1] == "N / N"
+        # The 2K-FA can continue reporting S/N after matching the antenna.
+        # Permit an explicitly confirmed mode key, not PTT. Other warnings
+        # and every genuine alarm still block entering Operate.
+        return status[1] == "Standby" and status[-1] in ("N / N", "S / N")
     if action in ("inductance_down", "inductance_up", "capacitance_down", "capacitance_up"):
         return status[1] == "Standby" and status[-1] == "N / N" and status[9] == "Enabled"
     # These are ordinary front-panel keys, not RF-enable commands. In RX
@@ -372,6 +375,8 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
             return status, "Wrong TUNE context • no key sent"
         if expected_tune is not None and tune_context(status) != expected_tune:
             return status, "Tuning selection changed • no key sent"
+    if action == "operate" and expected_tune is not None and tune_context(status) != expected_tune:
+        return status, "Amplifier selection changed • no key sent"
     if problem:
         return status, problem + " • no key sent"
     if auto and (reason := tune_block_reason(status)):
