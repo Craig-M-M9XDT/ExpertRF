@@ -1,4 +1,4 @@
-# Remote power-on investigation (Alpha 3)
+# Remote power-on investigation (v5.0)
 
 ## Current behaviour
 
@@ -44,5 +44,5 @@ serial port with DTR and RTS requested low; do not change that default.
    normal connect/disconnect, power-off, manual ON and manual OFF still work.
    No remote power support for an unspecified transport or unvalidated wiring.
 
-No wake pulse has been added in Alpha 3. The new bounded legacy reply-recovery
+No wake pulse has been added in v5.0. The new bounded legacy reply-recovery
 path never toggles DTR/RTS or wakes an amplifier.
