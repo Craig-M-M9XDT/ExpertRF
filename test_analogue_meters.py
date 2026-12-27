@@ -28,22 +28,31 @@ class MeterTests(unittest.TestCase):
 
     def test_disconnected(self):
         gauges = meter_readings(None)
-        self.assertEqual(len(gauges), 5)
+        self.assertEqual(len(gauges), 6)
         self.assertTrue(all(g.value is None and g.readout == "—" and g.note == "Offline" for g in gauges))
 
     def test_correct_field_mapping(self):
         gauges = meter_readings(DEMO_STATUS)
-        self.assertEqual([g.value for g in gauges], [.845, 1.28, 48.1, 27.6, 42])
+        self.assertEqual([g.value for g in gauges], [.845, 1.28, 48.1, 27.6, 1.55, 42])
         self.assertEqual(gauges[0].readout, "0.845 kW")
         self.assertEqual(gauges[0].ticks[-1], 1.5)
 
-    def test_only_atu_supplies_the_swr_meter(self):
-        for antenna in ("0.00", "1.00", "3.92", "inf", ""):
+    def test_atu_and_antenna_swr_independent(self):
+        for antenna, expected in (("0.00", None), ("1.00", 1.), ("3.92", 3.92), ("inf", None), ("", None)):
             readings = meter_readings(status(f0="2K-FA", f10="1.12", f11=antenna))
             self.assertEqual([g.title for g in readings],
-                             ["RF OUTPUT", "ATU SWR", "PA VOLTAGE", "PA CURRENT", "TEMPERATURE"])
+                             ["RF OUTPUT", "ATU SWR", "PA VOLTAGE", "PA CURRENT", "ANTENNA SWR", "TEMPERATURE"])
             self.assertEqual(readings[1].readout, "1.12")
-        self.assertIsNone(meter_readings(status(f10="0.00", f11="1.01"))[1].value)
+            self.assertEqual(readings[4].value, expected)
+        readings = meter_readings(status(f10="0.00", f11="1.01"))
+        self.assertIsNone(readings[1].value)
+        self.assertEqual(readings[4].readout, "1.01")
+        legacy = meter_readings(status(f0="1K-FA", f10="1.12", f11="12.5"))
+        self.assertIsNone(legacy[4].value)
+        self.assertIn("Not reported", legacy[4].note)
+        rx = meter_readings(status(f2="RX", f10="1.12", f11="3.92"))
+        self.assertIsNone(rx[1].value)
+        self.assertIsNone(rx[4].value)
 
     def test_power_range_is_model_specific_and_overflow_is_labelled(self):
         gauge = meter_readings(status(f0="1.5K-FA", f4="1800"))[0]

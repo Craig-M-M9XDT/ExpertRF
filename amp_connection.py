@@ -213,28 +213,38 @@ def read_lcd(port):
     return parse_lcd(read_frame(port, LCD_HEADER, 371, timeout=.35))
 
 
-def read_status(port):
+def read_status(port, trace=None):
     if isinstance(port, LegacyPort):
         return port.status()
-    port.reset_input_buffer()
-    write_frame(port, REQUEST)
     data = bytearray()
-    deadline = time.monotonic() + .75
-    # pySerial waits for the entire requested byte count. Read the optional
-    # final LF separately to avoid an 80 ms timeout on every standard reply.
-    need = 75
-    while time.monotonic() < deadline:
-        data.extend(port.read(need))
-        start = data.find(HEADER)
-        if start >= 0:
-            candidate = data[start:]
-            length = 76 if candidate[73:74] == b"," else 75
-            need = length - len(candidate)
-            if need <= 0:
-                return parse_status(bytes(candidate[:length]))
-        if len(data) > 304:
-            data = data[-76:]
-    raise ValueError("No valid complete status reply")
+    packet = None
+    try:
+        port.reset_input_buffer()
+        write_frame(port, REQUEST)
+        deadline = time.monotonic() + .75
+        # pySerial waits for the entire requested byte count. Read the optional
+        # final LF separately to avoid an 80 ms timeout on every standard reply.
+        need = 75
+        while time.monotonic() < deadline:
+            data.extend(port.read(need))
+            start = data.find(HEADER)
+            if start >= 0:
+                candidate = data[start:]
+                length = 76 if candidate[73:74] == b"," else 75
+                need = length - len(candidate)
+                if need <= 0:
+                    packet = bytes(candidate[:length])
+                    result = parse_status(packet)
+                    if trace is not None:
+                        trace.record(packet, result)
+                    return result
+            if len(data) > 304:
+                data = data[-76:]
+        raise ValueError("No valid complete status reply")
+    except (OSError, ValueError) as exc:
+        if trace is not None:
+            trace.record(packet if packet is not None else bytes(data), error=str(exc))
+        raise
 
 
 def tune_context(status):
@@ -327,7 +337,7 @@ def _press_once(port, action):
 
 
 def perform_control(port, action, stop, expires, *, cancelled=None, model=None, expected_tune=None,
-                    standby_first=False, check_home=False, panel_key=False, on_tune_ack=None):
+                    standby_first=False, check_home=False, panel_key=False, on_tune_ack=None, status_trace=None):
     """Read fresh status before each authorised front-panel key."""
     if isinstance(port, LegacyPort):
         return port.control(action, stop, expires, cancelled=cancelled, model=model,
@@ -352,7 +362,7 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
     panel_key = bool(auto and panel_key and expected_tune and expected_tune[0] == "2K-FA"
                      and expected_tune[-1] == "Tunable")
     problem = page_problem() if auto and not expired() else ""
-    status = read_status(port)
+    status = read_status(port, status_trace)
     if expired():
         return status, "Request expired"
     if model and model != status[0]:
@@ -369,7 +379,7 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
                 or tune_block_reason(status, offer_standby=True, panel_key=panel_key)):
             return status, "Amplifier state changed • no key sent"
         _press_once(port, "standby")
-        status = read_status(port)
+        status = read_status(port, status_trace)
         # Some units acknowledge the mode key before publishing the new mode.
         # Poll status only. Another mode key could put the amp back in Operate.
         for _ in range(3):
@@ -378,7 +388,7 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
                 break
             if stop.wait(.08) or expired():
                 break
-            status = read_status(port)
+            status = read_status(port, status_trace)
         if status[1] != "Standby":
             return status, "Standby not confirmed • TUNE not sent"
         # Standby may restore the documented 'a' on the same antenna. Never
@@ -392,7 +402,7 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
             problem = page_problem()
             if problem:
                 return status, problem + " • TUNE not sent"
-            status = read_status(port)
+            status = read_status(port, status_trace)
             if tune_context(status) != expected_tune:
                 return status, "Tuning selection changed • TUNE not sent"
     if auto and (reason := tune_block_reason(status, panel_key=panel_key)):
@@ -415,7 +425,7 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
             note = f"LCD {label} unconfirmed • no matching reply"
         else:
             note = f"LCD {label} acknowledged • check the amplifier display"
-        result = read_status(port)
+        result = read_status(port, status_trace)
         if result[0] != status[0]:
             raise ValueError("Amplifier changed during backlight request")
         return result, note
@@ -424,7 +434,7 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
         on_tune_ack()
     if action == "power_off":
         return None, "Power-off acknowledged • reconnect manually when powered on"
-    result = read_status(port)
+    result = read_status(port, status_trace)
     if action == "tune":
         if result[-1] != "N / N":
             return result, f"TUNE acknowledged • check warning / alarm {result[-1]} before proceeding"

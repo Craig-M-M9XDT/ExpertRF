@@ -159,7 +159,7 @@ class GuiTests(unittest.TestCase):
 
     def test_meter_preview_never_arms_controls(self):
         m = self.monitor
-        self.assertEqual(len(m.meters), 5)
+        self.assertEqual(len(m.meters), 6)
         self.assertTrue(all(g.reading.value is None for g in m.meters))
         m.meter_demo.set(True)
         m.refresh_meters()
@@ -212,7 +212,7 @@ class GuiTests(unittest.TestCase):
         m.appearance.trails = [f"#{i:06X}" for i in range(11, 17)]
         with patch("live_amp.save_appearance"):
             m.apply_appearance()
-        order = (0, 2, 3, 4, 5)
+        order = (0, 2, 3, 4, 1, 5)
         self.assertEqual([g.accent for g in m.meters], [m.appearance.accents[i] for i in order])
         self.assertEqual([g.drag_color for g in m.meters], [m.appearance.trails[i] for i in order])
         with patch("live_amp.save_appearance"), patch("meter_appearance.colorchooser.askcolor",
@@ -220,7 +220,7 @@ class GuiTests(unittest.TestCase):
             m.open_appearance()
             chooser = m.appearance_dialog
             self.assertEqual(tuple(chooser.selection.cget("values")), ("All meters", "RF output",
-                             "ATU SWR", "PA voltage", "PA current", "Temperature"))
+                             "ATU SWR", "PA voltage", "PA current", "Antenna SWR", "Temperature"))
             chooser.selection.set("ATU SWR")
             chooser.choose_color("accents")
             self.assertEqual(m.meters[1].accent, "#123456")

@@ -14,6 +14,7 @@ from band_order import DISPLAY_BAND_IDS, segment_key
 from analogue_meters import AnalogueMeter, meter_readings, DEMO_STATUS, rf_reading
 from platform_ui import serial_field
 from meter_samples import MeterSamples
+from status_diagnostics import StatusHistory, meanings
 from amp_menu import AmpMenu
 from legacy_protocol import (LegacyPort, LegacyTrace, LegacyReplyError, LEGACY_MODES,
                              STARTUP_TIMEOUT, STALE_STATUS_TIMEOUT, SESSION_WATCHDOG_TIMEOUT)
@@ -103,7 +104,7 @@ class TuneLight:
         self.screen_read(screen)
 
 
-def poll(stop, events, endpoint, controls, lights):
+def poll(stop, events, endpoint, controls, lights, status_trace=None):
     port = None
     try:
         if endpoint:
@@ -142,7 +143,7 @@ def poll(stop, events, endpoint, controls, lights):
                                                       check_home=action == "tune" and not physical and
                                                                  (lcd_seen or panel_tune_case(expected)),
                                                       panel_key=action == "tune" and panel_tune_case(expected),
-                                                      on_tune_ack=lamp.start)
+                                                      on_tune_ack=lamp.start, status_trace=status_trace)
                     except LegacyReplyError as exc:
                         # Only the reply failed. One status refresh may recover
                         # the existing session, but the command is never replayed.
@@ -170,7 +171,7 @@ def poll(stop, events, endpoint, controls, lights):
                 else:
                     started = time.monotonic()
                     try:
-                        value = read_status(port)
+                        value = read_status(port, status_trace)
                     except LegacyReplyError as exc:
                         value = recover_legacy_status(port, stop, events, exc)
                     events.put((time.monotonic(), value, "", False))
@@ -221,6 +222,9 @@ class Monitor:
         self.retired = []
         self.endpoint = None
         self.legacy_trace = None
+        self.status_history = None
+        self.status_window = None
+        self.status_window_state = None
         self.latest = None
         self.pending = None
         self.backlight_result = ""
@@ -273,6 +277,21 @@ class Monitor:
             value = ttk.Label(face, text=EMPTY, width=1, anchor="center", style="Value.TLabel")
             value.grid(row=row*2+1, column=col, columnspan=span, sticky="ew", pady=(0, 5))
             self.values[i] = value
+        # The compact raw code readout stays intact. Show the actual decoded
+        # warning and alarm independently, with direct access to wire evidence.
+        status_line = ttk.Frame(face)
+        status_line.grid(row=4, column=0, columnspan=8, sticky="ew", pady=(4, 1))
+        status_line.columnconfigure(0, weight=1)
+        status_line.columnconfigure(1, weight=1)
+        self.warning_description = ttk.Label(status_line, text="Warning: —", style="Small.TLabel",
+                                             anchor="w", width=1, wraplength=300)
+        self.warning_description.grid(row=0, column=0, sticky="ew", padx=(3, 8))
+        self.alarm_description = ttk.Label(status_line, text="Alarm: —", style="Small.TLabel",
+                                           anchor="w", width=1, wraplength=300)
+        self.alarm_description.grid(row=0, column=1, sticky="ew", padx=(3, 8))
+        self.status_diagnostics_button = ttk.Button(status_line, text="Status diagnostics…", width=0,
+                                                    command=self.open_status_diagnostics)
+        self.status_diagnostics_button.grid(row=0, column=2, padx=(3, 2), sticky="e")
         commands = self.command_panel = ttk.Frame(panel)
         commands.pack(fill="x", pady=(7, 3))
         keys = (
@@ -419,15 +438,20 @@ class Monitor:
         meter_grid = self.meter_grid = ttk.Frame(self.front_panel)
         meter_grid.pack(fill="both", expand=True)
         self.meters = []
-        # RF spans the first two columns. ATU sits above temperature.
-        positions = ((0, 0, 2), (0, 2, 1), (1, 0, 1), (1, 1, 1), (1, 2, 1))
+        # Split the original upper-right SWR card horizontally. RF still
+        # spans the first two columns and the full height of the SWR pair.
+        for row, weight in ((0, 1), (1, 1), (2, 2)):
+            meter_grid.rowconfigure(row, weight=weight, uniform="meter_row")
+        for col in range(3):
+            meter_grid.columnconfigure(col, weight=1, uniform="meter_col")
+        # Reading order: RF, ATU, voltage, current, antenna, temperature.
+        positions = ((0, 0, 2, 2), (1, 2, 1, 1), (2, 0, 1, 1),
+                     (2, 1, 1, 1), (0, 2, 1, 1), (2, 2, 1, 1))
         for index, reading in enumerate(meter_readings(None)):
-            r, c, span = positions[index]
-            meter_grid.rowconfigure(r, weight=1, uniform="meter_row")
-            meter_grid.columnconfigure(c, weight=1, uniform="meter_col")
-            meter = AnalogueMeter(meter_grid, reading, index=index)
+            r, c, span, rowspan = positions[index]
+            meter = AnalogueMeter(meter_grid, reading, index=index, compact=index in (1,4))
             meter.set_appearance(self.appearance, self.wallpaper)
-            meter.grid(row=r, column=c, columnspan=span, sticky="nsew", padx=3, pady=3)
+            meter.grid(row=r, column=c, columnspan=span, rowspan=rowspan, sticky="nsew", padx=3, pady=3)
             self.meters.append(meter)
         # Resizing one card can change the shared wallpaper crop on other cards.
         self.meter_grid.bind("<Configure>", self.redraw_wallpaper)
@@ -634,6 +658,108 @@ class Monitor:
             self.browser.grid_remove()
         self.refresh_vendor_buttons()
 
+    def open_status_diagnostics(self):
+        if self.status_window is not None and self.status_window.winfo_exists():
+            self.status_window.deiconify()
+            self.status_window.lift()
+            self.update_status_diagnostics()
+            return
+        window = self.status_window = tk.Toplevel(self.panel)
+        window.title("AmpSuite — raw status diagnostics")
+        window.geometry("850x480")
+        window.minsize(560, 330)
+        window.transient(self.panel.winfo_toplevel())
+        window.protocol("WM_DELETE_WINDOW", self.close_status_diagnostics)
+        window.bind("<Escape>", lambda _: self.close_status_diagnostics())
+        body = ttk.Frame(window, padding=14)
+        body.pack(fill="both", expand=True)
+        self.status_capture_heading = ttk.Label(body, style="Guide.TLabel", anchor="w")
+        self.status_capture_heading.pack(fill="x", pady=(0, 5))
+        ttk.Label(body, text="Received status frames, not the stored alarm log. Capture is read-only.",
+                  style="Small.TLabel").pack(fill="x", pady=(0, 8))
+        pane = ttk.Frame(body)
+        pane.pack(fill="both", expand=True)
+        self.status_capture_text = tk.Text(pane, wrap="word", font=("Consolas", 10),
+                                           padx=8, pady=8, height=12, state="disabled",
+                                           bg="#081722", fg="#A7EAF3", borderwidth=0)
+        scroll = ttk.Scrollbar(pane, orient="vertical", command=self.status_capture_text.yview)
+        self.status_capture_text.configure(yscrollcommand=scroll.set)
+        self.status_capture_text.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+        footer = ttk.Frame(body)
+        footer.pack(fill="x", pady=(10, 0))
+        self.copy_status_button = ttk.Button(footer, text="Copy latest", command=self.copy_status_capture)
+        self.copy_status_button.pack(side="left")
+        self.export_status_button = ttk.Button(footer, text="Export status report…",
+                                              command=self.export_status_report, style="Accent.TButton")
+        self.export_status_button.pack(side="left", padx=8)
+        ttk.Button(footer, text="Close", command=self.close_status_diagnostics).pack(side="right")
+        self.status_window_state = None
+        self.update_status_diagnostics()
+
+    def close_status_diagnostics(self):
+        if self.status_window is not None:
+            self.status_window.destroy()
+        self.status_window = None
+        self.status_window_state = None
+
+    def update_status_diagnostics(self):
+        if self.status_window is None or not self.status_window.winfo_exists():
+            return
+        history = self.status_history
+        capture = history.latest() if history is not None else None
+        active = "amp" in self.feeds
+        legacy = bool(self.endpoint and self.endpoint.transport == "LEGACY")
+        fresh = bool(capture and time.monotonic() - capture.monotonic <= 1.0)
+        state = (history, capture.number if capture else None, active, legacy, fresh)
+        if state == self.status_window_state:
+            return
+        self.status_window_state = state
+        if legacy:
+            heading = "Original 1K-FA — separate binary protocol"
+            detail = ("Use App settings → Connection → Export RS-232 diagnostic report for raw legacy traffic.\n"
+                      "Modern warning/alarm byte offsets do not apply.")
+        elif capture:
+            heading = f"{history.endpoint_label}  •  " + (
+                "Latest received status" if active and fresh else
+                "Last capture (waiting for fresh status)" if active else "Disconnected — last capture")
+            detail = capture.details()
+        else:
+            heading = "Waiting for status" if active else "No modern status captured"
+            detail = "Connect via USB / serial or the supported SPE LAN-UNIT to start a read-only capture."
+        self.status_capture_heading.configure(text=heading)
+        self.status_capture_text.configure(state="normal")
+        self.status_capture_text.delete("1.0", "end")
+        self.status_capture_text.insert("1.0", detail)
+        self.status_capture_text.configure(state="disabled")
+        for button in (self.copy_status_button, self.export_status_button):
+            button.state(["!disabled"] if capture else ["disabled"])
+
+    def copy_status_capture(self):
+        capture = self.status_history.latest() if self.status_history is not None else None
+        if capture is not None and self.status_window is not None:
+            self.status_window.clipboard_clear()
+            self.status_window.clipboard_append(capture.details())
+
+    def export_status_report(self):
+        history = self.status_history
+        if history is None or history.latest() is None:
+            return
+        path = filedialog.asksaveasfilename(parent=self.status_window,
+                    title="Save raw status diagnostic report",
+                    initialfile="AmpSuite-v5.0.2-Status.txt",
+                    defaultextension=".txt", filetypes=[("Text report", "*.txt")])
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as report:
+                report.write(history.report())
+        except OSError as exc:
+            messagebox.showerror("Status diagnostic report", str(exc), parent=self.status_window)
+        else:
+            messagebox.showinfo("Status diagnostic report", "Saved locally. Review the report before sharing.",
+                                parent=self.status_window)
+
     def export_legacy_report(self):
         if self.legacy_trace is None:
             return
@@ -673,7 +799,12 @@ class Monitor:
         # At most one pending key and one LCD read.
         stop, events, commands = threading.Event(), queue.SimpleQueue(), queue.Queue(maxsize=2)
         lights = queue.SimpleQueue()
-        worker = threading.Thread(target=poll, args=(stop, events, endpoint, commands, lights), daemon=True)
+        trace = None
+        if key == "amp":
+            self.status_history = (StatusHistory(endpoint.label)
+                                   if endpoint and endpoint.transport in ("USB", "LAN") else None)
+            trace = self.status_history
+        worker = threading.Thread(target=poll, args=(stop, events, endpoint, commands, lights, trace), daemon=True)
         self.feeds[key] = {"stop": stop, "events": events, "commands": commands,
                            "lights": lights, "stamp": time.monotonic(), "thread": worker,
                            "established": False}
@@ -1002,6 +1133,7 @@ class Monitor:
             source = list(DEMO_STATUS)
             source[4] = str(round(730 + 340*wave))
             source[10] = 1.28+.18*wave
+            source[11] = 1.55+.25*wave
             source[12:15] = (48.1+2*wave, 24+10*wave, 42+5*wave)
             self.demo_due = now + POLL_INTERVAL
         else:
@@ -1017,7 +1149,7 @@ class Monitor:
         readings = list(meter_readings(source, self.temp_scale.get()))
         if demo:
             avg, peak = 675.0, 1080.0
-            peaks = [1.08, 1.48, 51, 35, 48]
+            peaks = [1.08, 1.48, 51, 35, 1.88, 48]
         else:
             avg, peak = self.samples.values(now)
             peaks = self.samples.peaks(now)
@@ -1070,6 +1202,8 @@ class Monitor:
         self.readout_titles[14].configure(text="TEMP °C" if legacy else "TEMP")
         for i, label in self.values.items():
             val = data[i] if data else EMPTY
+            if i == 10 and data:
+                val = self.meters[1].reading.readout
             if i == 5 and legacy:
                 val = {"H": "FULL", "L": "HALF"}.get(val,val)
             if i == 5 and data and data[0] == "2K-FA":
@@ -1082,6 +1216,11 @@ class Monitor:
             if i == 15 and data and val != "N / N":
                 color = "#FFB84D"
             label.configure(text=val, foreground=color)
+        w, wd, a, ad = meanings(data)
+        self.warning_description.configure(text=f"Warning: {wd} ({w})" if data else "Warning: —",
+                                           foreground="#FFB84D" if data and w != "N" else "#A7EAF3")
+        self.alarm_description.configure(text=f"Alarm: {ad} ({a})" if data else "Alarm: —",
+                                         foreground="#FF4D4D" if data and a != "N" else "#A7EAF3")
         self.lookup()
 
     def tick(self):
@@ -1162,6 +1301,8 @@ class Monitor:
                 self.freq.set("" if data is None else str(data))
         if self.menu is not None:
             self.menu.update_panel()
+        if getattr(self, "status_window", None) is not None:
+            self.update_status_diagnostics()
         if self.demo_due is not None and time.monotonic() >= self.demo_due:
             self.refresh_meters()
         self.timer = self.panel.after(25 if self.feeds or self.demo_due is not None else 100, self.tick)

@@ -119,6 +119,9 @@ def meter_readings(status, temperature_scale="As reported"):
                      "V", 1, missing=no_rf),
         make_reading("PA CURRENT", (0, 25, 50, 75, 100), current,
                      "A", 1, missing=no_rf),
+        # Legacy field 11 is RF gain, never antenna SWR.
+        make_reading("ANTENNA SWR", (1, 2, 3, 4, 5), status[11] if tx and not legacy else None,
+                     "", 2, missing="Not reported by original 1K-FA" if legacy else no_rf, minimum=1),
         make_reading("TEMPERATURE", temp_ticks, temperature, temp_unit,
                      0, missing=unavailable, minimum=None),
     )
@@ -133,11 +136,12 @@ DEMO_STATUS = ("1.3K-FA", "Operate", "TX", "04", "845", "M", "1", "2", "A", "Ena
 class AnalogueMeter(tk.Canvas):
     """Lightweight vector meter that scales with its parent frame."""
 
-    def __init__(self, parent, reading, index=0):
-        super().__init__(parent, width=270, height=170, background=BACKGROUND,
+    def __init__(self, parent, reading, index=0, compact=False):
+        super().__init__(parent, width=270, height=85 if compact else 170, background=BACKGROUND,
                          highlightthickness=0, borderwidth=0)
         self.reading = reading
         self.index = index
+        self.compact = compact
         self.position = self._fraction(reading)
         self.motion = None
         self.peak = None
@@ -225,7 +229,7 @@ class AnalogueMeter(tk.Canvas):
             if has_art:
                 artwork = self.wallpaper.tile(*geometry[2:], w, h, self.face, self.image_strength)
             surface = render_surface(w, h, self.face, self.accent, artwork)
-            if self.layout == "Analogue":
+            if self.layout == "Analogue" and not self.compact:
                 cy = h-40
                 radius = max(12, min(w*.40, cy-34))
                 # The RF scale fills its wide face even when height is limited.
@@ -294,6 +298,33 @@ class AnalogueMeter(tk.Canvas):
         self.create_oval(cx-7,cy-7,cx+7,cy+7,fill="#182939",outline=muted,width=1,tags="needle")
         self.create_oval(cx-4,cy-4,cx+4,cy+4,fill=color,outline="",tags="needle")
 
+    def _compact_swr(self, w, h, ink, muted):
+        """Compact horizontal SWR instrument: title and value above the scale."""
+        top = min(16, max(8, h//4))
+        self.create_text(12, top, anchor="w", text=self.reading.title,
+                         fill=ink, font=ui_font(9, bold=True))
+        self.create_text(w-12, top, anchor="e", text=self.reading.readout,
+                         fill=self.accent if self.reading.value is not None else muted,
+                         font=ui_font(14, mono=True, bold=True), tags="readout")
+        left, width = 14, max(1, w-28)
+        y0 = max(top+12, int(h*.47))
+        y1 = min(max(y0+5, int(h*.64)), h-12)
+        self.compact_geometry = (left, width, y0, y1)
+        self.create_rectangle(left, y0, left+width, y1,
+                              outline="", fill=mix(self.face, ink, .16), tags="swr-track")
+        if self.position is not None:
+            self.compact_fill = self.create_rectangle(left, y0, left, y1, outline="",
+                                                      fill=self.accent, tags="swr-fill")
+            self.marker = self.create_line(0,0,0,0, width=2, fill=ink, tags="needle")
+            self.peak_line = self.create_line(0,0,0,0, width=2, fill=self.drag_color, tags="trail")
+        if h >= 59:
+            self.create_text(left, y1+3, text="1", anchor="nw", fill=muted, font=ui_font(8))
+            self.create_text(left+width, y1+3, text="5", anchor="ne", fill=muted, font=ui_font(8))
+            if self.reading.note:
+                self.create_text(w/2, y1+3, text=self.reading.note, anchor="n",
+                                 fill=AMBER if self.reading.note == "Outside scale" else muted,
+                                 font=ui_font(8))
+
     def _paint(self):
         f = self.position
         if f is None:
@@ -304,7 +335,15 @@ class AnalogueMeter(tk.Canvas):
         if self.trail_visible != trail:
             self.itemconfigure("trail", state="normal" if trail else "hidden")
             self.trail_visible = trail
-        if self.layout == "Segmented bars":
+        if self.compact:
+            left, width, y0, y1 = self.compact_geometry
+            x = left+width*f
+            self.coords(self.compact_fill, left, y0, x, y1)
+            self.coords(self.marker, x, y0-2, x, y1+2)
+            if trail:
+                x = left+width*peak
+                self.coords(self.peak_line, x, y0-2, x, y1+2)
+        elif self.layout == "Segmented bars":
             left, width, y0, y1 = self.bar_geometry
             count = len(self.segments)
             lit = int(f*count)
@@ -353,11 +392,16 @@ class AnalogueMeter(tk.Canvas):
         """Rebuild the face only on layout, scale or availability changes."""
         self.delete("all")
         w = self.winfo_width() if self.winfo_width() > 10 else 270
-        h = self.winfo_height() if self.winfo_height() > 10 else 170
+        h = self.winfo_height() if self.winfo_height() > 10 else (85 if self.compact else 170)
         reading = self.reading
         ink = high_contrast(self.face)
         muted = mix(ink,self.face,.28)
         self._surface(w, h, ink, muted)
+        self.trail_visible = self.peak_position = None
+        if self.compact:
+            self._compact_swr(w, h, ink, muted)
+            self._paint()
+            return
         self.create_text(17, 20, anchor="w", text=reading.title, fill=ink,
                          font=ui_font(10, bold=True))
         if reading.note and self.layout != "RAG fade":

@@ -7,10 +7,10 @@ import re
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
-# Keep the six stored colour slots compatible with existing installations.
-# The retired antenna meter occupied slot 1. Leave it intact on save.
-METER_NAMES = ("RF output", "ATU SWR", "PA voltage", "PA current", "Temperature")
-COLOUR_SLOTS = (0, 2, 3, 4, 5)
+# Restore the antenna SWR instrument using its original saved colour slot.
+# Keep all other instrument preferences compatible with prior installations.
+METER_NAMES = ("RF output", "ATU SWR", "PA voltage", "PA current", "Antenna SWR", "Temperature")
+COLOUR_SLOTS = (0, 2, 3, 4, 1, 5)
 FRAME_RATES = {"Smooth (60 FPS)": 60, "Balanced (30 FPS)": 30, "Instant (no animation)": 0}
 RETURN_TIMES = {"Quick (0.6 s)": .6, "Gentle (1.2 s)": 1.2, "Slow (2 s)": 2.0, "Instant": 0.0}
 RF_MODES = ("Instant", "AVG (samples)", "PEP proxy (sample peak)")

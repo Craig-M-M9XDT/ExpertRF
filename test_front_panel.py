@@ -143,6 +143,31 @@ class PanelWorkflow(unittest.TestCase):
         self.assertEqual([k[4] for k in self.amp.keys], [17, 16, 15])
         self.assertTrue(self.m.controls["operate"].instate(["disabled"]))
 
+    def test_raw_status_window_and_descriptions_follow_fresh_frames(self):
+        self.amp.data = EXAMPLE.replace(b"N,N", b"S,N")
+        self.m.connect.invoke()
+        self.wait_for(lambda: self.m.latest and self.m.latest[-1]=="S / N")
+        self.assertIn("Antenna SWR warning (S)", self.m.warning_description.cget("text"))
+        self.assertIn("No alarms (N)", self.m.alarm_description.cget("text"))
+        self.m.status_diagnostics_button.invoke()
+        self.wait_for(lambda: self.m.status_window and "Warning: S (0x53" in
+                      self.m.status_capture_text.get("1.0", "end"))
+        text = self.m.status_capture_text.get("1.0", "end")
+        self.assertIn("byte offset 67", text)
+        self.assertIn("MATCH", text)
+        self.assertIn("ATU SWR:", text)
+        self.assertIn("Antenna SWR:", text)
+        self.amp.data = EXAMPLE
+        self.wait_for(lambda: "No warnings (N)" in self.m.warning_description.cget("text") and
+                      "Warning: N (0x4E" in self.m.status_capture_text.get("1.0", "end"))
+        self.assertIn("Antenna SWR warning", self.m.status_history.report())
+        self.assertEqual(self.amp.keys, [])
+        self.m.disconnected("Offline")
+        self.wait_for(lambda: "Disconnected" in self.m.status_capture_heading.cget("text"))
+        self.assertEqual(self.m.warning_description.cget("text"), "Warning: —")
+        self.assertIn("Raw HEX", self.m.status_capture_text.get("1.0", "end"))
+        self.m.close_status_diagnostics()
+
     def test_lcd_light_buttons_with_amp_menu_open(self):
         m = self.m
         menu = self.connect_and_open()
@@ -399,26 +424,33 @@ class PanelWorkflow(unittest.TestCase):
         self.assertFalse(self.amp.keys)
         self.assertIn("changed", self.m.control_note.cget("text"))
 
-    def test_wide_power_meter_and_atu_only_on_both_layouts(self):
+    def test_wide_power_and_stacked_swr_in_all_layouts(self):
         m = self.m
         self.amp.data = (EXAMPLE.replace(b"S,R", b"O,T").replace(b"00,1a,0r,L", b"09,1t,0r,H")
                          .replace(b"0000, 0.00, 0.00, 0.0, 0.0", b"1200, 1.12, 3.14,48.1,27.6"))
         m.connect.invoke()
         self.wait_for(lambda: m.latest and m.latest[2] == "TX")
-        for layout in ("Analogue", "Segmented bars"):
+        for layout in ("Analogue", "Segmented bars", "RAG fade"):
             m.appearance.layout = layout
             with patch("live_amp.save_appearance"):
                 m.apply_appearance()
             self.root.update()
-            rf, atu, voltage, current, temp = m.meters
-            self.assertEqual(len(m.samples.peaks(time.monotonic())), 5)
+            rf, atu, voltage, current, antenna, temp = m.meters
+            self.assertEqual(len(m.samples.peaks(time.monotonic())), 6)
             self.assertEqual([v.reading.readout for v in (rf, atu, voltage, current)],
                              ["1200 W", "1.12", "48.1 V", "27.6 A"])
             self.assertEqual(temp.reading.value, 33)
+            self.assertEqual(antenna.reading.readout, "3.14")
+            self.assertEqual(antenna.winfo_x(), atu.winfo_x())
+            self.assertEqual(antenna.winfo_width(), atu.winfo_width())
+            self.assertLess(antenna.winfo_y(), atu.winfo_y())
+            self.assertLessEqual(abs(antenna.winfo_height()-atu.winfo_height()), 2)
+            self.assertTrue(antenna.find_withtag("swr-track"))
+            self.assertTrue(atu.find_withtag("swr-track"))
             self.assertEqual(m.values[10].cget("text"), "1.12")
             self.assertEqual(m.values[12].cget("text"), "48.1")
             self.assertEqual(m.values[15].cget("text"), "N / N")
-            labels = [w.cget("text") for w in m.values[10].master.winfo_children()]
+            labels = [w.cget("text") for w in m.values[10].master.winfo_children() if "text" in w.keys()]
             self.assertNotIn("ANT SWR", labels)
             self.assertNotIn("3.14", labels)
             self.assertEqual(rf.winfo_x(), voltage.winfo_x())
@@ -430,9 +462,11 @@ class PanelWorkflow(unittest.TestCase):
             if layout == "Analogue":
                 self.assertGreater(rf._point(1)[0]-rf._point(0)[0], rf.winfo_width()*.75)
                 self.assertAlmostEqual(rf._point(.5)[0], rf.winfo_width()/2)
-            else:
+            elif layout == "Segmented bars":
                 self.assertEqual(len(rf.segments), 60)
                 self.assertEqual(rf.bar_states.count(1), 30)
+            else:
+                self.assertEqual(len(rf.fade_segments), 80)
             self.assertEqual(self.amp.keys, [])
 
     def test_every_2k_level_on_both_layouts_in_all_rf_modes(self):

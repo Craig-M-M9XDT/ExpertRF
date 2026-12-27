@@ -1,8 +1,16 @@
-# M9XDT AmpSuite v5.0.1
+# M9XDT AmpSuite v5.0.2
 
-Windows x64 control-fix test prerelease. Stable [v5.0](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.0) remains available. Earlier releases remain available for fallback: [v4.8.3](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.3) and [v4.8.5 diagnostic prerelease](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.5). Original 1K-FA support and firmware editing remain experimental.
+Windows x64 raw-status and SWR diagnostic test prerelease. Stable [v5.0](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.0) remains available. Earlier releases remain available for fallback: [v4.8.3](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.3) and [v4.8.5 diagnostic prerelease](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.5). Original 1K-FA support and firmware editing remain experimental.
 
 Based on v4.8.5 diagnostics. v5.0 introduces a persistent legacy parser, status-family identification, structured CAT report logging and a bounded passive-first connection. It also adds bounded status recovery, command-stage diagnostics and a longer transaction watchdog without extending valid telemetry lifetime. v5.0.1 restores ordinary modern-protocol control access in RX during alarms and mirrors the TUNE indicator from LCD replies. Synthetic tests do not prove physical communication on the original 1K-FA; hardware testing is still required.
+
+### Raw status diagnostics (modern USB/serial and compatible LAN)
+
+The dashboard keeps the raw WARN/ALARM code pair and shows both documented descriptions. Choose **Status diagnostics…** beneath the readouts to see the latest received frame, byte count, UTC timestamp, parser result, received and calculated checksum, exact warning/alarm bytes, full HEX and printable ASCII. **Export status report…** saves the latest 600 captured status exchanges in a local text report, including rejected responses and the before/after warning codes. Copy latest copies the currently captured sample. No extra queries, control keys, or alarm clears are sent by the diagnostic.
+
+For example, S / N is an antenna SWR warning / no alarm according to [SPE’s application programmer guide, pp. 9–10](https://www.spetlc.com/images/download/SPE_Application_Programmers_Guide.pdf). Clearing the stored alarm log may not change the live warning field; the capture shows whether the status bytes actually change. Unknown codes are explicitly identified; invalid frames are not used to infer a clear alarm.
+
+The diagnostic also shows the two separate SWR fields, including raw ASCII and zero-based byte offsets: ATU SWR (33–37) is taken before the ATU; antenna SWR (39–43) is taken on the antenna side. In RX these fields are reported values, not live RF measurements. The upper-right dashboard area is split into two compact horizontal SWR meters: antenna SWR on top and ATU SWR below. They show independent reported TX values, not computed estimates; unavailable, invalid or RX values show a dash. Antenna SWR still requires physical validation. Original 1K-FA uses its existing separate binary diagnostic report, not these offsets.
 
 ### Original 1K-FA connection diagnostic
 
@@ -29,13 +37,13 @@ All new coverage is synthetic; no live hardware was connected. Use the original 
 
 ## Remote power
 
-A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; no universal wake signal is sent by v5.0.1. See [remote power investigation](docs/REMOTE_POWER.md).
+A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; no universal wake signal is sent by v5.0.2. See [remote power investigation](docs/REMOTE_POWER.md).
 
 ## Existing dashboard features
 
 Windows x64 · Craig Magee, M9XDT
 
-RF Output spans two columns in all three meter layouts. ATU SWR sits at the top right. PA voltage, PA current and temperature share the lower row. The dashboard shows only the SWR reported at the tuner input. It makes no estimate of antenna or feedline SWR.
+RF Output spans two columns in all three meter layouts. The upper-right window has antenna SWR above ATU SWR, each a compact horizontal bar and numeric reading. PA voltage, PA current and temperature share the lower row. Both SWR readings are sourced independently from reported telemetry; original 1K-FA does not report antenna-side SWR.
 
 Select **RAG fade** in the Meter layout menu for a continuous green-to-amber-to-red RF power bar and large readouts. The colours indicate relative display scale only, not safe power limits.
 
@@ -47,7 +55,7 @@ The portable executable is unsigned and includes Python, Tk, Pillow and pySerial
 
 ## Set up CAT or antenna assignments on a 2K-FA
 
-1. Close SPE Term and older AmpSuite windows. Extract the ZIP to a new folder and run **M9XDT-AmpSuite-v5.0.1.exe**. Click the intro to skip it.
+1. Close SPE Term and older AmpSuite windows. Extract the ZIP to a new folder and run **M9XDT-AmpSuite-v5.0.2.exe**. Click the intro to skip it.
 2. Leave the radio in receive and the amp in standby. Choose **App settings → Connection → USB / serial**, select the amp’s COM port, press **Done** and **Connect**. F10 also opens the app navigation.
 3. Check that **2K-FA**, **Standby**, **RX** and the intended **INPUT** agree with the amplifier. Check the warning and alarm fields. A reported alarm does not block ordinary menu navigation. TUNE and entering Operate remain separate checked actions.
 4. Open **Amp menu**. This reads the display without sending a setup key. Compare the screen with your amplifier before making a change. If it is missing or differs, the normal SET/navigation keys remain available in RX, including during alarms. The LCD read retries automatically. Watch the physical display before making settings changes; tick **I’m watching the amp’s own LCD** to stop menu mirror requests.
