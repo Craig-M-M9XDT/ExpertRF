@@ -300,8 +300,10 @@ def control_allowed(action, status, *, panel_key=False):
         return status[1] == "Standby" and status[-1] == "N / N"
     if action in ("inductance_down", "inductance_up", "capacitance_down", "capacitance_up"):
         return status[1] == "Standby" and status[-1] == "N / N" and status[9] == "Enabled"
-    if action in MENU_KEYS or action in ("input", "antenna", "power", "band_down", "band_up", "power_off"):
-        return status[1] == "Standby" and status[-1] == "N / N"
+    # These are ordinary front-panel keys, not RF-enable commands. In RX
+    # the amp decides whether a given key is meaningful (including during
+    # an alarm). In particular SET and navigation must remain usable to
+    # inspect alarms. Keep the separate TUNE, OPERATE and manual ATU checks.
     return True
 
 
@@ -418,7 +420,7 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
             raise ValueError("Amplifier changed during backlight request")
         return result, note
     _press_once(port, action)
-    if auto and on_tune_ack is not None and status[0] == "2K-FA":
+    if auto and on_tune_ack is not None:
         on_tune_ack()
     if action == "power_off":
         return None, "Power-off acknowledged • reconnect manually when powered on"

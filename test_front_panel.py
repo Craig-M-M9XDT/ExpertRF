@@ -107,21 +107,20 @@ class PanelWorkflow(unittest.TestCase):
         self.assertTrue(self.m.menu_button.instate(["disabled"]))
         self.m.connect.invoke()
         self.wait_for(lambda: self.m.latest)
-        self.assertEqual(self.amp.reads, 0)
         self.m.menu_button.invoke()
         self.assertIsNotNone(self.m.menu)
         return self.m.menu
 
     def test_setup_and_navigation_in_real_worker(self):
         menu = self.connect_and_open()
-        self.wait_for(menu.can_press)
+        self.wait_for(lambda: menu.can_press() and menu.screen is not None)
         self.assertEqual(self.amp.keys, [])
         self.assertTrue(self.m.controls["operate"].instate(["disabled"]))
         for key, page in (("set", "SETUP"), ("right", "CAT"), ("left", "ANTENNA")):
             menu.keys[key].invoke()
             menu.keys[key].invoke()
             self.assertTrue(self.m.pending)
-            self.wait_for(menu.can_press)
+            self.wait_for(lambda: menu.can_press() and menu.screen and page in menu.screen.lines[0])
             self.assertIn(page, menu.lcd.get("1.0", "1.end"))
             self.assertEqual(tuple(map(str, menu.lcd.tag_ranges("cursor"))), ("4.1", "4.4"))
         menu.close()
@@ -129,10 +128,25 @@ class PanelWorkflow(unittest.TestCase):
                          ["555555011111", "555555011010", "555555010f0f"])
         self.assertFalse(self.m.controls["operate"].instate(["disabled"]))
 
+    def test_alarm_does_not_lock_menu_or_dashboard(self):
+        self.amp.data = EXAMPLE.replace(b"N,N", b"W,A")
+        menu = self.connect_and_open()
+        self.wait_for(lambda: menu.can_press() and menu.screen is not None)
+        self.assertEqual(self.m.latest[-1], "W / A")
+        self.assertIn("W / A", menu.state_label.cget("text"))
+        for action in ("input", "antenna", "band_down", "band_up", "power", "display", "power_off"):
+            self.assertFalse(self.m.controls[action].instate(["disabled"]), action)
+        for action, page in (("set", "SETUP"), ("right", "CAT"), ("left", "ANTENNA")):
+            self.assertFalse(menu.keys[action].instate(["disabled"]), action)
+            menu.keys[action].invoke()
+            self.wait_for(lambda: menu.can_press() and menu.screen and page in menu.screen.lines[0])
+        self.assertEqual([k[4] for k in self.amp.keys], [17, 16, 15])
+        self.assertTrue(self.m.controls["operate"].instate(["disabled"]))
+
     def test_lcd_light_buttons_with_amp_menu_open(self):
         m = self.m
         menu = self.connect_and_open()
-        self.wait_for(menu.can_press)
+        self.wait_for(lambda: menu.can_press() and menu.screen is not None)
         m.open_settings(m.front_panel_tab)
         for key, label in (("light_on", "ON"), ("light_off", "OFF")):
             button = m.controls[key]
@@ -242,7 +256,7 @@ class PanelWorkflow(unittest.TestCase):
     def test_2k_standby_1t_ack_does_not_imply_lamp(self):
         self.amp.data = EXAMPLE.replace(b"1a", b"1t")
         menu = self.connect_and_open()
-        self.wait_for(menu.can_press)
+        self.wait_for(lambda: menu.can_press() and menu.screen is not None)
         with patch("live_amp.messagebox.askyesno", return_value=True):
             menu.auto_tune.invoke()
             self.wait_for(lambda: "not seen" in menu.feedback.cget("text"), timeout=4)
@@ -253,17 +267,22 @@ class PanelWorkflow(unittest.TestCase):
         self.amp.data = EXAMPLE.replace(b"1a", b"1t")
         self.m.connect.invoke()
         self.wait_for(lambda: self.m.latest)
-        for flags, note in ((0xb801, "already on"), (0xd801, "exit SET")):
-            self.amp.screen = screen_frame("Standby", flags=flags)
-            with patch("live_amp.messagebox.askyesno", return_value=True):
-                self.m.controls["tune"].invoke()
-                self.wait_for(lambda: not self.m.pending)
-            self.assertFalse(self.amp.keys)
-            self.assertIn(note, self.m.control_note.cget("text"))
+        self.amp.screen = screen_frame("Standby", flags=0xb801)
+        self.wait_for(lambda: self.m.tune_lit)
+        self.assertTrue(self.m.controls["tune"].instate(["disabled"]))
+        self.m.controls["tune"].invoke()
+        self.assertFalse(self.amp.keys)
+        self.amp.screen = screen_frame("Standby", flags=0xd801)
+        self.wait_for(lambda: self.m.tune_lit is False)
+        with patch("live_amp.messagebox.askyesno", return_value=True):
+            self.m.controls["tune"].invoke()
+            self.wait_for(lambda: not self.m.pending)
+        self.assertFalse(self.amp.keys)
+        self.assertIn("exit SET", self.m.control_note.cget("text"))
 
     def test_auto_tune_from_dashboard_with_lcd_open(self):
         menu = self.connect_and_open()
-        self.wait_for(menu.can_press)
+        self.wait_for(lambda: menu.can_press() and menu.screen is not None)
         button = self.m.controls["tune"]
         self.assertFalse(button.instate(["disabled"]))
         self.assertEqual(button.cget("text"), "TUNE")
@@ -276,7 +295,7 @@ class PanelWorkflow(unittest.TestCase):
 
     def test_auto_tune_does_not_toggle_bypass_or_send_in_manual_setup(self):
         menu = self.connect_and_open()
-        self.wait_for(menu.can_press)
+        self.wait_for(lambda: menu.can_press() and menu.screen is not None)
         with patch("live_amp.messagebox.askyesno", return_value=True), patch(
                 "live_amp.messagebox.showinfo") as info:
             for title in ("SETUP OPTIONS", "MANUAL TUNE", "SET ANTENNAS ON INPUT 1"):
@@ -353,7 +372,7 @@ class PanelWorkflow(unittest.TestCase):
     def test_bypass_is_a_deliberate_menu_press(self):
         self.amp.data = EXAMPLE.replace(b"1a", b"1b")
         menu = self.connect_and_open()
-        self.wait_for(menu.can_press)
+        self.wait_for(lambda: menu.can_press() and menu.screen is not None)
         with patch("live_amp.messagebox.showinfo") as info:
             self.m.controls["tune"].invoke()
             self.assertIn("bypass", info.call_args.args[1].lower())
@@ -450,23 +469,16 @@ class PanelWorkflow(unittest.TestCase):
                 m.rf_mode.set("Instant")
             m.display(None, "Offline")
 
-    def test_bad_lcd_requires_physical_display_or_valid_retry(self):
+    def test_bad_lcd_leaves_navigation_and_recovers_automatically(self):
         self.amp.screen = self.amp.screen[:-1]+b"\0"
         menu = self.connect_and_open()
         self.wait_for(lambda: menu.failed)
-        self.assertFalse(menu.can_press())
-        menu.keys["set"].invoke()
-        self.assertFalse(self.amp.keys)
-        self.assertEqual(self.m.latest[0], "2K-FA")
-        menu.physical.set(True)
-        menu.reset_screen()
         self.assertTrue(menu.can_press())
+        self.assertFalse(menu.can_bypass())
+        self.assertEqual(self.m.latest[0], "2K-FA")
         menu.keys["set"].invoke()
-        self.wait_for(menu.can_press)
-        self.assertEqual(len(self.amp.keys), 1)
-        menu.physical.set(False)
-        menu.reset_screen()
-        self.wait_for(menu.can_press)
+        self.wait_for(lambda: len(self.amp.keys) == 1 and not self.m.pending)
+        self.wait_for(lambda: not menu.failed and menu.screen and "SETUP" in menu.screen.lines[0])
         self.assertIn("SETUP", menu.lcd.get("1.0", "1.end"))
         self.m.disconnected("Offline")
         self.assertIsNone(self.m.menu)
@@ -474,7 +486,7 @@ class PanelWorkflow(unittest.TestCase):
 
     def test_change_to_tx_after_render_blocks_key(self):
         menu = self.connect_and_open()
-        self.wait_for(menu.can_press)
+        self.wait_for(lambda: menu.can_press() and menu.screen is not None)
         self.amp.data = EXAMPLE.replace(b"S,R", b"O,T")
         menu.keys["set"].invoke()
         self.wait_for(lambda: self.m.latest[2] == "TX" and not self.m.pending)
@@ -483,7 +495,7 @@ class PanelWorkflow(unittest.TestCase):
 
     def test_wrong_ack_closes_session_without_resend(self):
         menu = self.connect_and_open()
-        self.wait_for(menu.can_press)
+        self.wait_for(lambda: menu.can_press() and menu.screen is not None)
         self.amp.bad_ack = True
         menu.keys["set"].invoke()
         self.wait_for(lambda: self.m.menu is None)

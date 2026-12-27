@@ -41,13 +41,12 @@ class MenuProtocol(unittest.TestCase):
                 self.assertIn("Acknowledged", note)
                 self.assertNotIn("saved", note.lower())
 
-    def test_menu_keys_need_clean_standby_rx_and_fresh_status(self):
+    def test_menu_keys_need_rx_and_fresh_status(self):
         for key in ("left", "right", "set", "cat"):
             for model in (b"13K", b"15K", b"20K"):
                 self.assertTrue(link.control_allowed(key, link.parse_status(
                     frame(EXAMPLE.replace(b"20K", model)))))
-            for data in (EXAMPLE.replace(b"S,R", b"O,R"), EXAMPLE.replace(b"S,R", b"S,T"),
-                         EXAMPLE.replace(b"N,N", b"N,A"), EXAMPLE.replace(b"N,N", b"A,N")):
+            for data in (EXAMPLE.replace(b"S,R", b"S,T"), EXAMPLE.replace(b"S,R", b"O,T")):
                 port = fake_port(frame(data))
                 link.perform_control(port, key, threading.Event(), time.monotonic()+1)
                 port.write.assert_called_once_with(link.REQUEST)

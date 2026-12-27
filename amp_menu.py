@@ -112,16 +112,14 @@ class AmpMenu(tk.Toplevel):
 
     def can_press(self):
         return (self.monitor.feeds.get("amp") is self.session and not self.cancelled.is_set()
-                and not self.monitor.pending and control_allowed("set", self.monitor.latest)
-                and (self.physical.get() or (self.last_frame is not None and
-                                            time.monotonic() - self.last_frame <= 1.0)))
+                and not self.monitor.pending and control_allowed("set", self.monitor.latest))
 
     def can_bypass(self):
-        if not self.can_press():
+        if not self.can_press() or not control_allowed("atu_bypass", self.monitor.latest):
             return False
         if self.physical.get():
             return True  # Operator confirms the physical page before dispatch.
-        if not self.screen:
+        if not self.screen or self.last_frame is None or time.monotonic()-self.last_frame > 1:
             return False
         title = self.screen.lines[0].strip(" ─").upper()
         return title.startswith(("SET ANTENNA", "SELECT ANTENNA", "ANTENNA "))
@@ -151,7 +149,9 @@ class AmpMenu(tk.Toplevel):
                 self.replies = None
                 if screen is None or now-stamp > 1:
                     self.failed = True
+                    self.next_request = now + 1.0
                 else:
+                    self.failed = False
                     self.last_frame = stamp
                     if screen != self.screen:
                         self.draw(screen)
@@ -159,8 +159,8 @@ class AmpMenu(tk.Toplevel):
             self.failed = True
         if self.failed and not was_failed:
             self.last_frame = None
-            self.draw(hint="LCD unavailable • use the amp display")
-        if (not self.physical.get() and not self.failed and not self.monitor.pending
+            self.draw(hint="LCD unavailable • retrying; use amp LCD")
+        if (not self.physical.get() and not self.monitor.pending
                 and self.replies is None and now >= self.next_request and status):
             replies = queue.SimpleQueue()
             try:
@@ -173,23 +173,26 @@ class AmpMenu(tk.Toplevel):
         heading = (f"Expert {status[0]}   /   {status[1]}   /   {status[2]}"
                    if status else "Amplifier disconnected")
         if not control_allowed("set", status):
-            title = "Standby RX required" if not status or status[-1] == "N / N" else "Check warnings and alarms"
+            title = "Connect to amplifier" if not status else "Return to RX"
         elif self.physical.get():
             title = "Physical LCD"
         elif self.failed:
-            title = "Check the physical LCD"
+            title = "LCD retrying • keys available"
         else:
             title = "Live LCD" if self.last_frame is not None else "Reading LCD…"
+        if status and status[-1] != "N / N":
+            title += f"  •  WARN/ALARM {status[-1]}"
         enabled = self.can_press()
         retry = not (self.physical.get() or self.monitor.pending or self.replies is not None)
         bypass = self.can_bypass()
         auto = bool(status and status[2] == "RX" and not self.monitor.pending and not self.monitor.tune_lit)
-        state = (heading, title, enabled, retry, bypass, auto)
+        state = (heading, title, enabled, retry, bypass, auto, self.monitor.tune_lit)
         if state == self.last_state:
             return
         self.last_state = state
         self.heading.configure(text=heading)
         self.state_label.configure(text=title)
+        self.auto_tune.configure(text="TUNE • ON" if self.monitor.tune_lit else "TUNE")
         self.auto_tune.state(["!disabled"] if auto else ["disabled"])
         self.retry.state(["!disabled"] if retry else ["disabled"])
         for action, button in self.keys.items():

@@ -73,7 +73,12 @@ class ConnectionTests(unittest.TestCase):
         alarm = parse_status(frame(EXAMPLE.replace(b"N,N,", b"N,S,")))
         bypass = parse_status(frame(EXAMPLE.replace(b"1a", b"1b")))
         manual = ("inductance_down", "inductance_up", "capacitance_down", "capacitance_up")
-        for action in ("band_down", "band_up", "power_off", *manual):
+        for action in ("band_down", "band_up", "power_off"):
+            for status in (standby, operate, alarm):
+                self.assertTrue(control_allowed(action, status))
+            for status in (tx, None):
+                self.assertFalse(control_allowed(action, status))
+        for action in manual:
             self.assertTrue(control_allowed(action, standby))
             for status in (operate, tx, alarm, None):
                 self.assertFalse(control_allowed(action, status))

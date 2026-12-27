@@ -1,8 +1,8 @@
-# M9XDT AmpSuite v5.0
+# M9XDT AmpSuite v5.0.1
 
-Windows x64 release from main. Earlier releases remain available for fallback: [v4.8.3](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.3) and [v4.8.5 diagnostic prerelease](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.5). Original 1K-FA support and firmware editing remain experimental.
+Windows x64 control-fix test prerelease. Stable [v5.0](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.0) remains available. Earlier releases remain available for fallback: [v4.8.3](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.3) and [v4.8.5 diagnostic prerelease](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.5). Original 1K-FA support and firmware editing remain experimental.
 
-Based on v4.8.5 diagnostics. v5.0 introduces a persistent legacy parser, status-family identification, structured CAT report logging and a bounded passive-first connection. It also adds bounded status recovery, command-stage diagnostics and a longer transaction watchdog without extending valid telemetry lifetime. Existing modern drivers are unchanged. Synthetic tests do not prove physical communication on the original 1K-FA; hardware testing is still required.
+Based on v4.8.5 diagnostics. v5.0 introduces a persistent legacy parser, status-family identification, structured CAT report logging and a bounded passive-first connection. It also adds bounded status recovery, command-stage diagnostics and a longer transaction watchdog without extending valid telemetry lifetime. v5.0.1 restores ordinary modern-protocol control access in RX during alarms and mirrors the TUNE indicator from LCD replies. Synthetic tests do not prove physical communication on the original 1K-FA; hardware testing is still required.
 
 ### Original 1K-FA connection diagnostic
 
@@ -29,7 +29,7 @@ All new coverage is synthetic; no live hardware was connected. Use the original 
 
 ## Remote power
 
-A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; no universal wake signal is sent by v5.0. See [remote power investigation](docs/REMOTE_POWER.md).
+A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; no universal wake signal is sent by v5.0.1. See [remote power investigation](docs/REMOTE_POWER.md).
 
 ## Existing dashboard features
 
@@ -47,10 +47,10 @@ The portable executable is unsigned and includes Python, Tk, Pillow and pySerial
 
 ## Set up CAT or antenna assignments on a 2K-FA
 
-1. Close SPE Term and older AmpSuite windows. Extract the ZIP to a new folder and run **M9XDT-AmpSuite-v5.0.exe**. Click the intro to skip it.
+1. Close SPE Term and older AmpSuite windows. Extract the ZIP to a new folder and run **M9XDT-AmpSuite-v5.0.1.exe**. Click the intro to skip it.
 2. Leave the radio in receive and the amp in standby. Choose **App settings → Connection → USB / serial**, select the amp’s COM port, press **Done** and **Connect**. F10 also opens the app navigation.
-3. Check that **2K-FA**, **Standby**, **RX** and the intended **INPUT** agree with the amplifier. Check the warning and alarm fields. The setup keys require both fields to show N.
-4. Open **Amp menu**. This reads the display without sending a setup key. Compare the screen with your amplifier before making a change. If it is missing or differs, watch the physical display and tick **I’m watching the amp’s own LCD**. If you cannot see either display reliably, stop.
+3. Check that **2K-FA**, **Standby**, **RX** and the intended **INPUT** agree with the amplifier. Check the warning and alarm fields. A reported alarm does not block ordinary menu navigation. TUNE and entering Operate remain separate checked actions.
+4. Open **Amp menu**. This reads the display without sending a setup key. Compare the screen with your amplifier before making a change. If it is missing or differs, the normal SET/navigation keys remain available in RX, including during alarms. The LCD read retries automatically. Watch the physical display before making settings changes; tick **I’m watching the amp’s own LCD** to stop menu mirror requests.
 5. Press **SET** once to enter setup. Use **Prev** and **Next** to highlight **CAT** or **ANTENNA**, then press **SET** to open the selected item. The separate **CAT info** key shows the current CAT information. The main dashboard’s **Antenna** key cycles the assigned antennas.
 6. Follow the amplifier’s prompts for that input. Use **SET** to confirm and choose **SAVE** or **EXIT** as shown. Verify the result on the front panel. Some settings change immediately. Closing the window sends no key and does not save, exit or undo amplifier changes.
 
@@ -61,7 +61,7 @@ The amplifier controls its own menu order. A key acknowledgement only confirms r
 1. Keep the radio in receive. Check the input, band and TX antenna. Exit SET or Manual Tune **on the amplifier** so its main screen is visible. The LCD viewer can stay open.
 2. Select **TUNE** on the dashboard or in the viewer. In Operate, the prompt includes a switch to Standby. The app checks Standby before sending one SPE TUNE key. It leaves the amp in Standby and never operates PTT.
 3. If the TX antenna reads **1t** or another number followed by **t**, the amp is reporting a tunable antenna. SPE normally excludes its internal ATU in this configuration. On a 2K-FA with a normal antenna where the physical TUNE button works on this same input and band, confirm the front-panel key. Cancel for a motorised antenna or if you are unsure. Never use the internal tuner with another tuner. The key does not change SET → TUN ANT.
-4. Check the actual TUNE light. AmpSuite checks the lamp on checksum-valid display replies after the command. **TUNE acknowledged** confirms only receipt. **TUNE light ON** means the app saw the indicator. When it goes out, verify the result at the amplifier. Follow [SPE’s procedure in section 11.1(d)](https://www.spetlc.com/images/download/2K-FA/EXPERT2K-FA-EN-rev.3.0.pdf#page=30).
+4. Check the actual TUNE light. AmpSuite monitors the TUNE flag on checksum-valid LCD replies throughout a modern-protocol connection, including physical key presses. LCD lamp interpretation was originally verified in the 2K-FA protocol; other models require hardware confirmation. **TUNE acknowledged** confirms only receipt. **TUNE light ON** means the app saw the indicator. When it goes out, verify the result at the amplifier. Follow [SPE’s procedure in section 11.1(d)](https://www.spetlc.com/images/download/2K-FA/EXPERT2K-FA-EN-rev.3.0.pdf#page=30).
 5. If the light is unavailable or not seen, check the physical indicator and the amp’s warning display before taking further action. Check **SET → TUN ANT** for any unintended motorised antenna assignment. If the mirror cannot read the home page, use **Amp menu → I’m watching the amp’s own LCD** only while watching the physical main display.
 
 **Bypass** is a separate action inside SET → ANTENNA. It toggles the b marker for the highlighted entry. Leave the internal ATU bypassed when using an external tuner. Follow the amplifier’s prompts to save and exit. Never press the front-panel TUNE command on a setup page.
@@ -90,7 +90,7 @@ Select **App settings → Front panel → Meter motion**. The default targets 60
 
 **App settings → Front panel → Return after TX** defaults to Gentle (1.2 s). Choose Quick (0.6 s), Slow (2 s) or Instant. Instant meter motion disables this effect. On return to RX the needles and bars settle while the numbers and mode update immediately. Missing SWR and PA readings show a dash. Temperature stays live. A new transmission, an alarm or a lost connection cancels the return.
 
-Only the visual meter positions are smoothed. The numbers and operating state update with the latest received sample or the selected RF statistic. The amplifier is polled at about five status requests per second when the link is responsive. Actual timing depends on the PC, the link and the amplifier. The LCD is requested separately while the menu is open. The display scale for temperature should match the amplifier’s setting.
+Only the visual meter positions are smoothed. The numbers and operating state update with the latest received sample or the selected RF statistic. The amplifier is polled at about five status requests per second when the link is responsive. Actual timing depends on the PC, the link and the amplifier. The LCD is requested periodically to track the TUNE indicator and more frequently while the menu is open; unsuccessful reads are retried with backoff. The display scale for temperature should match the amplifier’s setting.
 
 The complete M9XDT intro plays in eight seconds on startup. Esc, Enter or Space skips it. **About → Replay M9XDT intro** plays it again. The command-line option `--no-intro` opens the dashboard directly.
 

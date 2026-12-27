@@ -40,8 +40,10 @@ def recover_legacy_status(port, stop, events, error):
         raise
     port._log("RECOVERY", "Fresh validated status restored")
     return value
-# These controls do not edit or navigate the current setup page.
-MENU_INDEPENDENT = {"standby", *BACKLIGHT_KEYS}
+# Ordinary front-panel keys remain available even with the LCD viewer open.
+# RF mode changes and manual L/C remain separate from the setup keypad.
+MENU_INDEPENDENT = {"standby", "display", "power_off", "input", "antenna",
+                    "band_down", "band_up", "power", *BACKLIGHT_KEYS}
 
 def rig_frequency():
     with socket.create_connection(("127.0.0.1", 4532), timeout=.4) as conn:
@@ -54,43 +56,51 @@ def rig_frequency():
 
 
 class TuneLight:
-    """Watch the 2K-FA's TUNE lamp briefly after an acknowledged key."""
+    """Mirror the validated LCD TUNE flag, including physical-panel changes.
+
+    A failed read is not evidence the lamp went out. Retry with backoff;
+    never send a key or infer a lamp state from a key acknowledgement.
+    """
     def __init__(self, updates):
         self.updates = updates
         self.until = 0
-        self.lit = False
+        self.lit = None
+        self.next_read = 0
 
     def start(self):
         self.until = time.monotonic() + 2
-        self.lit = False
+        self.next_read = 0
+
+    def screen_read(self, screen):
+        now = time.monotonic()
+        self.next_read = now + (.4 if screen is not None else 1.5)
+        if screen is None:
+            if self.lit is not None:
+                self.lit = None
+                self.updates.put((None, "TUNE light unavailable • check the physical panel"))
+            if self.until and now >= self.until:
+                self.until = 0
+                self.updates.put((None, "TUNE light unavailable • check the physical panel"))
+            return
+        if screen.tune_lit != self.lit:
+            previous, self.lit = self.lit, screen.tune_lit
+            if self.lit or previous is True:
+                self.until = 0
+            self.updates.put((self.lit, "TUNE light ON" if self.lit else
+                              "TUNE light went out • check the result on the amp" if previous is True else ""))
+        elif self.until and (self.lit or now >= self.until):
+            self.until = 0
+            if not self.lit:
+                self.updates.put((False, "TUNE light not seen • check the amp and SET → TUN ANT"))
 
     def observe(self, port, status):
-        if not self.until:
+        if status[0] in (LEGACY_MODEL, "1.0K-Taurus") or time.monotonic() < self.next_read:
             return
-        now = time.monotonic()
-        if status[0] != "2K-FA" or status[-1] != "N / N":
-            note = f"Check amp • warning / alarm {status[-1]}"
-        elif now >= self.until:
-            note = ("Check the amp • LED monitoring ended" if self.lit
-                    else "TUNE light not seen • check the amp and SET → TUN ANT")
-        else:
-            try:
-                lit = read_lcd(port).tune_lit
-            except ValueError:
-                note = "TUNE light unavailable • check the physical panel"
-            else:
-                if lit:
-                    if not self.lit:
-                        self.until = now + 30
-                        self.lit = True
-                        self.updates.put((True, "TUNE light ON"))
-                    return
-                if not self.lit:
-                    return
-                note = "TUNE light went out • check the result on the amp"
-        self.until = 0
-        self.lit = False
-        self.updates.put((False, note))
+        try:
+            screen = read_lcd(port)
+        except ValueError:
+            screen = None
+        self.screen_read(screen)
 
 
 def poll(stop, events, endpoint, controls, lights):
@@ -121,6 +131,7 @@ def poll(stop, events, endpoint, controls, lights):
                                 lcd_seen = True
                             except ValueError:
                                 screen = None  # Status-only devices still work.
+                            lamp.screen_read(screen)
                             argument.put((time.monotonic(), screen))
                         continue
                     try:
@@ -792,6 +803,7 @@ class Monitor:
         self.backlight_note.configure(text=light, foreground="#FFB84D" if "unconfirmed" in light else "#A7EAF3")
         for action, button in self.controls.items():
             if action == "tune":
+                button.configure(text="TUNE • ON" if self.tune_lit else "TUNE")
                 # This opens a checked workflow. Only the worker can send the key.
                 enabled = ready and not restricted and self.latest[2] == "RX" and not self.tune_lit
             else:
@@ -1092,9 +1104,10 @@ class Monitor:
             if key == "amp":
                 while not feed["lights"].empty():
                     self.tune_lit, note = feed["lights"].get_nowait()
-                    self.control_note.configure(text=note)
-                    if self.menu is not None:
-                        self.menu.feedback.configure(text=note)
+                    if note:
+                        self.control_note.configure(text=note)
+                        if self.menu is not None:
+                            self.menu.feedback.configure(text=note)
                     self.refresh_controls()
             if result:
                 stamp, data, error, command_result = result
@@ -1117,7 +1130,7 @@ class Monitor:
                 elif key == "amp" and self.control_note.cget("text").startswith(("Connect for controls", "Controls disabled", "Connecting")):
                     self.control_note.configure(text="Legacy stream: monitoring only • export an RS-232 diagnostic report."
                                                 if self.legacy_streaming() else
-                                                "Amp menu opens SET and navigation keys • use standby RX with no warnings or alarms.")
+                                                "Amp menu opens SET and navigation keys in RX, including during an alarm.")
             elif feed["stamp"] and time.monotonic()-feed["stamp"] > (
                     STARTUP_TIMEOUT if key == "amp" and self.endpoint and self.endpoint.transport == "LEGACY"
                     and not feed.get("established") else SESSION_WATCHDOG_TIMEOUT
