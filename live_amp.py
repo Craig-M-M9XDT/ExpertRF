@@ -948,6 +948,17 @@ class Monitor:
             return
         session = self.feeds["amp"]
         expected = self.latest
+        if action == "clear_alarm_log":
+            if menu is None or not menu.can_clear_alarm_log():
+                return
+            if not messagebox.askyesno("Clear alarm log",
+                    "Erase the stored 2K-FA alarm history? This cannot be undone.\n\n"
+                    "This is the TUNE + OPERATE history-clear action, not a reset of active warnings or protection. "
+                    "The SWR warning may remain until restart.", parent=menu, default="no"):
+                return
+            if (self.feeds.get("amp") is not session or self.menu is not menu
+                    or not menu.can_clear_alarm_log()):
+                return
         if action == "atu_bypass":
             if menu is None or not menu.can_bypass():
                 return

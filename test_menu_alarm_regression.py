@@ -185,9 +185,10 @@ class FrontPanelAlarmRegression(unittest.TestCase):
                                   tune_lit=False, auto_tune_reason=lambda: ""), session=session, cancelled=threading.Event(),
                     replies=answers, next_request=0., last_frame=None, screen=None, failed=False,
                     physical=SimpleNamespace(get=lambda: False), last_state=None, draw=Mock(),
-                    heading=Mock(), state_label=Mock(), auto_tune=Mock(), retry=Mock(), keys={})
+                    heading=Mock(), state_label=Mock(), auto_tune=Mock(), retry=Mock(), clear_alarm_log=Mock(), keys={})
         menu.can_press = lambda: AmpMenu.can_press(menu)
         menu.can_bypass = lambda: AmpMenu.can_bypass(menu)
+        menu.can_clear_alarm_log = lambda: AmpMenu.can_clear_alarm_log(menu)
         with patch("amp_menu.time.monotonic", return_value=10.):
             AmpMenu.update_panel(menu)
         self.assertTrue(menu.failed)

@@ -25,14 +25,16 @@ LOCAL_NETWORKS = tuple(ipaddress.ip_network(value) for value in
                        ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
                         "100.64.0.0/10", "127.0.0.0/8"))
 
-# Individual documented front-panel actions. No arbitrary key entry.
+# Standard front-panel actions, plus the firmware-traced 2K-FA alarm-log chord.
+# No arbitrary key entry. The chord has separate page and state checks.
 COMMANDS = {"standby": 0x0D, "operate": 0x0D, "input": 0x01,
             "antenna": 0x04, "power": 0x0B, "display": 0x0C,
             **BACKLIGHT_KEYS,
             "band_down": 0x02, "band_up": 0x03,
             "inductance_down": 0x05, "inductance_up": 0x06,
             "capacitance_down": 0x07, "capacitance_up": 0x08,
-            "tune": 0x09, "atu_bypass": 0x09, "power_off": 0x0A, **MENU_KEYS}
+            "tune": 0x09, "atu_bypass": 0x09, "power_off": 0x0A,
+            "clear_alarm_log": 0x12, **MENU_KEYS}
 
 
 @dataclass(frozen=True)
@@ -297,7 +299,23 @@ def normal_display(screen):
             or all(word in lines[6].split() for word in ("BAND", "ANT", "OUT", "TEMP")))
 
 
+def alarm_log_display(screen):
+    """Require the actual 2K-FA history page, not the SET menu list."""
+    if screen is None or not screen.lines:
+        return False
+    lines = [line.strip(" ─").upper() for line in screen.lines]
+    return lines[0] == "ALARMS LOG" and "CLEAR HISTORY" in " ".join(lines) and "[TUNE] & [OP]" in " ".join(lines)
+
+
+def alarm_log_empty(screen):
+    return bool(screen and screen.lines[0].strip(" ─").upper() == "ALARMS LOG"
+                and any("BUFFER EMPTY" in line.upper() for line in screen.lines))
+
+
 def control_allowed(action, status):
+    if action == "clear_alarm_log":
+        return bool(status and status[0] == "2K-FA" and status[1] == "Standby"
+                    and status[2] == "RX" and status[-1].split(" / ")[-1] == "N")
     if status and status[0] == LEGACY_MODEL:
         return legacy_allowed(action, status)
     if status and status[0] == "1.0K-Taurus":
@@ -348,6 +366,8 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
                     check_home=False, on_tune_ack=None, status_trace=None):
     """Read fresh status before each authorised front-panel key."""
     if isinstance(port, LegacyPort):
+        if action == "clear_alarm_log":
+            return port.status(), "Alarm log clear unavailable for legacy amplifier"
         return port.control(action, stop, expires, cancelled=cancelled, model=model,
                             expected_tune=expected_tune)
     def expired():
@@ -358,6 +378,16 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
     # extinguished lamp. A known setup page is different: 0x09 can edit
     # the selected antenna's bypass setting there.
     problem = ""
+    if action == "clear_alarm_log" and not expired():
+        if cancelled is None or model != "2K-FA":
+            problem = "Open the 2K-FA alarm log menu first"
+        else:
+            try:
+                screen = read_lcd(port)
+            except ValueError:
+                screen = None
+            if not alarm_log_display(screen):
+                problem = "Alarm history page not confirmed"
     if auto and check_home and not expired():
         try:
             screen = read_lcd(port)
@@ -402,6 +432,22 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
         result = read_status(port, status_trace)
         if result[0] != status[0]:
             raise ValueError("Amplifier changed during backlight request")
+        return result, note
+    if action == "clear_alarm_log":
+        try:
+            _press_once(port, action)
+        except _AckError:
+            # Never replay an unacknowledged history deletion.
+            return read_status(port, status_trace), "Clear log unconfirmed • no retry; check the amplifier LCD"
+        result = read_status(port, status_trace)
+        if result[0] != status[0]:
+            raise ValueError("Amplifier changed during alarm history request")
+        try:
+            after = read_lcd(port)
+        except ValueError:
+            after = None
+        note = ("Alarm history empty • live status refreshed" if alarm_log_empty(after)
+                else "Clear log acknowledged • check the amplifier LCD")
         return result, note
     _press_once(port, action)
     if auto and on_tune_ack is not None:

@@ -5,7 +5,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from amp_connection import control_allowed
+from amp_connection import alarm_log_display, control_allowed
 from platform_ui import ui_font
 
 
@@ -64,6 +64,13 @@ class AmpMenu(tk.Toplevel):
         self.auto_tune.pack(side="right", padx=2)
         ttk.Label(tuning, text="TUNE sends the front-panel key. Exit SET first.\n"
                   "Bypass changes the b marker only in SET → ANTENNA.",
+                  style="Small.TLabel", justify="left").pack(side="left")
+        history = ttk.Frame(pane)
+        history.pack(fill="x", pady=(2, 8))
+        self.clear_alarm_log = ttk.Button(history, text="Clear alarm log", width=0,
+                                          command=lambda: self.press("clear_alarm_log"))
+        self.clear_alarm_log.pack(side="right", padx=2)
+        ttk.Label(history, text="2K-FA: SET → ALARMS LOG (Standby/RX).\nClears history, not live warnings or protection.",
                   style="Small.TLabel", justify="left").pack(side="left")
         bottom = ttk.Frame(pane)
         bottom.pack(fill="x")
@@ -124,11 +131,19 @@ class AmpMenu(tk.Toplevel):
         title = self.screen.lines[0].strip(" ─").upper()
         return title.startswith(("SET ANTENNA", "SELECT ANTENNA", "ANTENNA "))
 
+    def can_clear_alarm_log(self):
+        return bool(self.can_press() and control_allowed("clear_alarm_log", self.monitor.latest)
+                    and not self.physical.get() and self.last_frame is not None
+                    and time.monotonic() - self.last_frame <= 1
+                    and alarm_log_display(self.screen))
+
     def press(self, action):
+        if action == "clear_alarm_log" and not self.can_clear_alarm_log():
+            return
         if action == "atu_bypass" and not self.can_bypass():
             return
         if self.can_press() and self.monitor.request_control(action, self):
-            key = "TUNE" if action == "atu_bypass" else action.upper()
+            key = "TUNE" if action == "atu_bypass" else "CLEAR ALARM LOG" if action == "clear_alarm_log" else action.upper()
             self.feedback.configure(text=f"Sending {key}…")
             self.reset_screen(after_key=True)
 
@@ -186,7 +201,8 @@ class AmpMenu(tk.Toplevel):
         retry = not (self.physical.get() or self.monitor.pending or self.replies is not None)
         bypass = self.can_bypass()
         auto = bool(enabled and not self.monitor.auto_tune_reason())
-        state = (heading, title, enabled, retry, bypass, auto, self.monitor.tune_lit)
+        clear = self.can_clear_alarm_log()
+        state = (heading, title, enabled, retry, bypass, auto, clear, self.monitor.tune_lit)
         if state == self.last_state:
             return
         self.last_state = state
@@ -195,6 +211,7 @@ class AmpMenu(tk.Toplevel):
         self.auto_tune.configure(text="TUNE • ON" if self.monitor.tune_lit else "TUNE")
         self.auto_tune.state(["!disabled"] if auto else ["disabled"])
         self.retry.state(["!disabled"] if retry else ["disabled"])
+        self.clear_alarm_log.state(["!disabled"] if clear else ["disabled"])
         for action, button in self.keys.items():
             available = bypass if action == "atu_bypass" else enabled
             button.state(["!disabled"] if available else ["disabled"])
