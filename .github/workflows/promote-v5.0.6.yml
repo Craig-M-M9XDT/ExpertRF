@@ -1,0 +1,47 @@
+name: Promote existing AmpSuite v5.0.6 release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/promote-v5.0.6.yml']
+permissions:
+  contents: read
+concurrency:
+  group: promote-ampsuite-v5-0-6
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.repository == 'Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check release tag, keep exact uploaded artifacts, mark latest
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tag=v5.0.6
+          commit=80e4db53bb239bb5fc05a12de2d25b34004cd6e5
+          release="repos/$repo/releases/499741668"
+          gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha' | grep -Fx "$commit"
+          gh api "repos/$repo/compare/$commit...main" --jq '.status' | grep -Ex 'ahead|identical'
+          gh api "$release" > before.json
+          jq -e --arg tag "$tag" --arg commit "$commit" '
+            .tag_name == $tag and .target_commitish == $commit and (.draft | not)
+            and (.assets | length == 2)
+            and any(.assets[]; .id == 953155873 and .digest == "sha256:85b25325de57db5297d750e20342299e4d76e994a2eafc4b1e4a99aa50983c99" and .state == "uploaded")
+            and any(.assets[]; .id == 953155876 and .digest == "sha256:35bb3f52596e7839085bf11fa29f7d8345e67a2e59f1a14f52cb4a27f7a93160" and .state == "uploaded")
+          ' before.json
+          jq '{draft:false, prerelease:false, make_latest:"true", body: (.body
+            | sub("Windows x64 test prerelease based on v5.0.5. Stable and earlier test releases remain available."; "Latest Windows x64 release, promoted from the tested v5.0.6 build on main.")
+            | sub("Use v5.0.5 or the previous stable release as a rollback if needed."; "Source history and version tags are preserved; hardware testing is still required."))}' before.json > update.json
+          gh api --method PATCH "$release" --input update.json > after.json
+          jq -e --arg tag "$tag" '(.draft | not) and (.prerelease | not) and .tag_name == $tag' after.json
+          jq -S '[.assets[] | {id, name, digest}] | sort_by(.id)' before.json > before-assets.json
+          jq -S '[.assets[] | {id, name, digest}] | sort_by(.id)' after.json > after-assets.json
+          cmp before-assets.json after-assets.json
+          gh api "repos/$repo/releases/latest" --jq '.id' | grep -Fx 499741668
+          jq -r '.html_url, (.assets[] | .browser_download_url)' after.json
