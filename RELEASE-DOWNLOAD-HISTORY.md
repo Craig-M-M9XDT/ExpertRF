@@ -1,7 +1,7 @@
 # AmpSuite release download history
 
-Snapshot: 27 December 2026, approximately 16:35 UTC, before release cleanup.
-Source: [GitHub release assets API](https://api.github.com/repos/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases?per_page=100), summing the download_count field for each uploaded asset across all 20 then-visible releases (including prereleases and the separate CO1-2 preview).
+Snapshot: 27 December 2026, 16:38:21 UTC, confirmed immediately before deletion (matches the initial 16:35 UTC snapshot).
+Source: [cleanup audit run](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/actions/runs/52138926955) and [GitHub release assets API](https://api.github.com/repos/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases?per_page=100), summing the download_count field for each uploaded asset across all 20 then-visible releases (including prereleases and the separate CO1-2 preview).
 
 **362 recorded Windows ZIP downloads**; 69 checksum downloads; **431 total uploaded release-asset downloads**. These are download events, not unique users or installations. GitHub-generated source ZIP/TAR downloads and already-deleted assets/releases are not included; this is the earliest preserved baseline for future accounting, not a guaranteed lifetime total. Do not add current downloads to the snapshot without subtracting counts already recorded for retained releases.
 
@@ -28,3 +28,5 @@ Source: [GitHub release assets API](https://api.github.com/repos/Craig-M-M9XDT/M
 | v4.4 | 30 | 0 | 30 |
 | v4.3 | 37 | 16 | 53 |
 | **Total** | **362** | **69** | **431** |
+
+Cleanup completed on 27 December 2026 at 16:38:36 UTC: 19 older published release records and their assets removed; v5.0.6 and its original two uploaded assets retained as Latest. Git source tags, branches and commit history were not deleted.
