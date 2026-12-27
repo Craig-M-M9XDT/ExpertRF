@@ -1,4 +1,4 @@
-"""Offline tests of the 2K-FA internal alarm-history chord. No hardware access."""
+"""Offline tests of modern SPE internal alarm-history chord. No hardware access."""
 import time
 import threading
 import unittest
@@ -38,6 +38,43 @@ class ClearLog(unittest.TestCase):
         self.assertIn('Alarm history empty', note)
         self.assertEqual([c.args[0] for c in port.write.call_args_list],
                          [link.LCD_REQUEST, link.REQUEST, KEY, link.REQUEST, link.LCD_REQUEST])
+
+    def test_all_modern_families_use_same_one_key_and_raw_warning(self):
+        for ident, model in ((b"20K", "2K-FA"), (b"13K", "1.3K-FA"), (b"15K", "1.5K-FA"),
+                             (b"15T", "1.5K-Taurus"), (b"10T", "1.0K-Taurus")):
+            with self.subTest(model=model):
+                status = frame(EXAMPLE.replace(b"20K", ident).replace(b"N,N", b"S,N"))
+                port = fake_port(log_screen(), status, ACK, status, log_screen(True))
+                result, note = self.perform(port, model=model)
+                self.assertEqual(result[0], model)
+                self.assertEqual(result[-1], "S / N")
+                self.assertIn("Alarm history empty", note)
+                self.assertEqual([c.args[0] for c in port.write.call_args_list],
+                                 [link.LCD_REQUEST, link.REQUEST, KEY, link.REQUEST, link.LCD_REQUEST])
+                self.assertTrue(link.control_allowed("clear_alarm_log", result))
+                for replacement in (b"O,R", b"S,T"):
+                    other=link.parse_status(frame(EXAMPLE.replace(b"20K", ident).replace(b"S,R", replacement)))
+                    self.assertFalse(link.control_allowed("clear_alarm_log", other))
+                alarm=link.parse_status(frame(EXAMPLE.replace(b"20K", ident).replace(b"N,N", b"S,A")))
+                self.assertFalse(link.control_allowed("clear_alarm_log", alarm))
+
+    def test_unverified_and_legacy_models_never_receive_chord(self):
+        candidate=link.parse_status(frame(EXAMPLE.replace(b"20K", b"10K")))
+        self.assertFalse(link.control_allowed("clear_alarm_log", candidate))
+        self.assertFalse(link.control_allowed("set", candidate))
+        legacy=list(candidate);legacy[0]="1K-FA"
+        self.assertFalse(link.control_allowed("clear_alarm_log", tuple(legacy)))
+        port=fake_port(frame(EXAMPLE.replace(b"20K", b"10K")))
+        _, note=self.perform(port, model=candidate[0])
+        self.assertIn("no key sent", note)
+        self.assertEqual([c.args[0] for c in port.write.call_args_list], [link.REQUEST])
+
+    def test_pk5_navigation_only_not_rf_enable(self):
+        status=link.parse_status(frame(EXAMPLE.replace(b"20K", b"10T")))
+        for action in ("set", "left", "right", "clear_alarm_log"):
+            self.assertTrue(link.control_allowed(action,status))
+        for action in ("operate", "tune", "atu_bypass", "power_off", "input", "antenna", "light_on"):
+            self.assertFalse(link.control_allowed(action,status))
 
     def test_wrong_page_and_active_alarm_no_key(self):
         for lcd, status in ((screen_frame('SETUP'), EXAMPLE),

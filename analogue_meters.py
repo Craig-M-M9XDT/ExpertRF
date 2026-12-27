@@ -80,7 +80,7 @@ def rf_reading(status, watts, title="RF OUTPUT", missing="No reading"):
         maximum = 1200 if status[5] == "H" else 600
         return make_reading(title, tuple(maximum*i//4 for i in range(5)),
                             watts, "W", 1, missing=missing)
-    if model == "1.0K-Taurus":
+    if model in ("1.0K-Taurus", "1.0K-Taurus?"):
         return make_reading(title, (0,250,500,750,1000), watts, "W", missing=missing)
     if model == "2K-FA" and status[5] in RF_SCALES_2K:
         return make_reading(title, RF_SCALES_2K[status[5]], watts, "W", missing=missing)

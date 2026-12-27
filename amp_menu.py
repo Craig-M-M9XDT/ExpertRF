@@ -70,7 +70,7 @@ class AmpMenu(tk.Toplevel):
         self.clear_alarm_log = ttk.Button(history, text="Clear alarm log", width=0,
                                           command=lambda: self.press("clear_alarm_log"))
         self.clear_alarm_log.pack(side="right", padx=2)
-        ttk.Label(history, text="2K-FA: SET → ALARMS LOG (Standby/RX).\nClears history, not live warnings or protection.",
+        ttk.Label(history, text="SET → ALARMS LOG (Standby/RX).\nClears history, not live warnings or protection.",
                   style="Small.TLabel", justify="left").pack(side="left")
         bottom = ttk.Frame(pane)
         bottom.pack(fill="x")
@@ -213,5 +213,5 @@ class AmpMenu(tk.Toplevel):
         self.retry.state(["!disabled"] if retry else ["disabled"])
         self.clear_alarm_log.state(["!disabled"] if clear else ["disabled"])
         for action, button in self.keys.items():
-            available = bypass if action == "atu_bypass" else enabled
+            available = bypass if action == "atu_bypass" else enabled and control_allowed(action, status)
             button.state(["!disabled"] if available else ["disabled"])

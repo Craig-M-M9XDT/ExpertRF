@@ -69,7 +69,7 @@ class GuiTests(unittest.TestCase):
                 m.export_legacy_report()
             self.assertIn("COM1", path.read_text(encoding="utf-8"))
 
-    def test_settings_is_hidden_and_preserves_lookup(self):
+    def test_settings_is_hidden_and_preserves_diagnostics(self):
         m = self.monitor
         self.assertEqual(m.settings.state(), "withdrawn")
         self.assertIs(m.transport.winfo_toplevel(), m.settings)
@@ -79,19 +79,19 @@ class GuiTests(unittest.TestCase):
         self.assertIs(m.connect.winfo_toplevel(), self.root)
         self.assertIs(m.meter_layout.winfo_toplevel(), m.settings)
         self.assertIs(m.rf_mode.winfo_toplevel(), m.settings)
-        self.assertIs(m.grid.winfo_toplevel(), m.settings)
+        self.assertIs(m.status_capture_text.winfo_toplevel(), m.settings)
         self.assertIs(m.meters[0].winfo_toplevel(), self.root)
         self.root.deiconify()
         m.open_settings()
         self.root.update()
         self.assertNotEqual(m.settings.state(), "withdrawn")
-        m.settings_tabs.select(m.segments)
-        m.freq.set("5355")
+        m.settings_tabs.select(m.diagnostics_tab)
+        text = m.status_capture_text.get("1.0", "end")
         m.close_settings()
         self.assertEqual(m.settings.state(), "withdrawn")
-        self.assertEqual(m.freq.get(), "5355")
+        self.assertEqual(m.status_capture_text.get("1.0", "end"), text)
         m.open_settings()
-        self.assertEqual(m.settings_tabs.select(), str(m.segments))
+        self.assertEqual(m.settings_tabs.select(), str(m.diagnostics_tab))
         m.close_settings()
 
     def test_connect_without_endpoint_opens_connection_settings(self):
@@ -139,23 +139,17 @@ class GuiTests(unittest.TestCase):
         self.assertTrue(all(b.instate(["disabled"]) for b in m.vendor_buttons))
         m.feeds.clear()
 
-    def test_filter_selection_and_reload(self):
+    def test_diagnostics_replaces_segment_tab_and_dashboard_button(self):
         m = self.monitor
-        image = SimpleNamespace(profile=SimpleNamespace(family="Expert 2K-FA", label="Test"),
-            sub=[SimpleNamespace(band=b, low=f, high=f+20, slot=b, filter=b)
-                for b,f in ((1,3500),(2,7000),(10,5350))])
-        m.set_image(image)
-        self.assertEqual(tuple(m.grid.item(i, "values")[0] for i in m.grid.get_children()),
-                         ("80 m", "60 m", "40 m"))
-        m.band_filter.set("60 m")
-        m.filter_rows()
-        self.assertEqual(len(m.grid.get_children()), 1)
-        m.freq.set("5355")
-        self.assertIn("ATU slot 10", m.summary.cget("text"))
-        m.set_image(None)
-        self.assertEqual(len(m.grid.get_children()), 0)
-        m.set_image(image)
-        self.assertEqual(len(m.grid.get_children()), 1)
+        self.assertEqual([m.settings_tabs.tab(tab, "text") for tab in m.settings_tabs.tabs()],
+                         ["Connection", "Front panel", "Status diagnostics"])
+        self.assertFalse(hasattr(m, "segments"))
+        self.assertFalse(hasattr(m, "status_diagnostics_button"))
+        m.open_status_diagnostics()
+        self.assertEqual(m.settings_tabs.select(), str(m.diagnostics_tab))
+        self.assertIs(m.copy_status_button.winfo_toplevel(), m.settings)
+        self.assertTrue(m.copy_status_button.instate(["disabled"]))
+        self.assertTrue(m.export_status_button.instate(["disabled"]))
 
     def test_meter_preview_never_arms_controls(self):
         m = self.monitor

@@ -218,7 +218,7 @@ class LegacyTests(unittest.TestCase):
         self.assertIn("ERROR: Port access denied", trace2.report())
 
     def test_taurus_status(self):
-        for key,model in ((b'15T','1.5K-Taurus'),(b'10T','1.0K-Taurus'),(b'10K','1.0K-Taurus')):
+        for key,model in ((b'15T','1.5K-Taurus'),(b'10T','1.0K-Taurus'),(b'10K','1.0K-Taurus?')):
             s=parse_status(frame(EXAMPLE.replace(b'20K',key)))
             self.assertEqual(s[0],model)
             if key!=b'15T': self.assertFalse(control_allowed('operate',s))

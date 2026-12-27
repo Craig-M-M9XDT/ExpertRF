@@ -16,8 +16,10 @@ LCD_REQUEST = bytes.fromhex("55 55 55 01 80 80")
 LCD_HEADER = bytes.fromhex("AA AA AA 6A 01 95 FE")
 BACKLIGHT_KEYS = {"light_on": 0x82, "light_off": 0x83}
 MENU_KEYS = {"cat": 0x0E, "left": 0x0F, "right": 0x10, "set": 0x11}
+UNVERIFIED_TAURUS = "1.0K-Taurus?"  # 10K is not the confirmed PK5 wire ID.
+ALARM_LOG_MODELS = frozenset({"2K-FA", "1.3K-FA", "1.5K-FA", "1.5K-Taurus", "1.0K-Taurus"})
 MODELS = {"13K": "1.3K-FA", "15K": "1.5K-FA", "20K": "2K-FA",
-          "15T": "1.5K-Taurus", "10T": "1.0K-Taurus", "10K": "1.0K-Taurus"}
+          "15T": "1.5K-Taurus", "10T": "1.0K-Taurus", "10K": UNVERIFIED_TAURUS}
 ATU = {"a": "Enabled", "b": "Bypass", "t": "Tunable"}
 EMPTY = "—"
 LAN_PORT = 7388
@@ -25,7 +27,7 @@ LOCAL_NETWORKS = tuple(ipaddress.ip_network(value) for value in
                        ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
                         "100.64.0.0/10", "127.0.0.0/8"))
 
-# Standard front-panel actions, plus the firmware-traced 2K-FA alarm-log chord.
+# Standard front-panel actions, plus the firmware-traced PK1–PK5 alarm-log chord.
 # No arbitrary key entry. The chord has separate page and state checks.
 COMMANDS = {"standby": 0x0D, "operate": 0x0D, "input": 0x01,
             "antenna": 0x04, "power": 0x0B, "display": 0x0C,
@@ -262,7 +264,7 @@ def panel_tune_case(status):
 def tune_block_reason(status):
     if not status:
         return "Connect to the amp"
-    if status[0] in (LEGACY_MODEL, "1.0K-Taurus"):
+    if status[0] in (LEGACY_MODEL, "1.0K-Taurus", UNVERIFIED_TAURUS):
         return "TUNE requires model-specific hardware verification"
     if status[2] != "RX":
         return "Return to RX"
@@ -300,7 +302,7 @@ def normal_display(screen):
 
 
 def alarm_log_display(screen):
-    """Require the actual 2K-FA history page, not the SET menu list."""
+    """Require the actual modern SPE history page, not the SET menu list."""
     if screen is None or not screen.lines:
         return False
     lines = [line.strip(" ─").upper() for line in screen.lines]
@@ -314,12 +316,16 @@ def alarm_log_empty(screen):
 
 def control_allowed(action, status):
     if action == "clear_alarm_log":
-        return bool(status and status[0] == "2K-FA" and status[1] == "Standby"
-                    and status[2] == "RX" and status[-1].split(" / ")[-1] == "N")
+        return bool(status and status[0] in ALARM_LOG_MODELS and status[1] == "Standby"
+                    and status[2] == "RX" and status[-1].partition(" / ")[2] == "N")
     if status and status[0] == LEGACY_MODEL:
         return legacy_allowed(action, status)
+    if status and status[0] == UNVERIFIED_TAURUS:
+        return False  # Ambiguous 10K wire ID stays monitor-only.
     if status and status[0] == "1.0K-Taurus":
-        return False  # Candidate model identifiers require a real capture first.
+        # PK5 emits 10T for the Taurus. Enable only the history navigation
+        # keys pending physical testing; do not unlock RF-related controls.
+        return action in (*MENU_KEYS, "display") and status[1:3] == ("Standby", "RX")
     if action not in COMMANDS or not status or status[2] != "RX":
         return False
     if action == "standby":
@@ -379,8 +385,8 @@ def perform_control(port, action, stop, expires, *, cancelled=None, model=None, 
     # the selected antenna's bypass setting there.
     problem = ""
     if action == "clear_alarm_log" and not expired():
-        if cancelled is None or model != "2K-FA":
-            problem = "Open the 2K-FA alarm log menu first"
+        if cancelled is None or model not in ALARM_LOG_MODELS:
+            problem = "Open a supported amplifier alarm log menu first"
         else:
             try:
                 screen = read_lcd(port)

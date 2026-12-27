@@ -1,8 +1,14 @@
-# M9XDT AmpSuite v5.0.5
+# M9XDT AmpSuite v5.0.6
 
-Windows x64 2K-FA alarm-history clear and raw status diagnostic test prerelease. Stable [v5.0](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.0) remains available. Earlier releases remain available for fallback: [v4.8.3](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.3) and [v4.8.5 diagnostic prerelease](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.5). Original 1K-FA support and firmware editing remain experimental.
+Windows x64 multi-model alarm-history clear and Settings cleanup test prerelease. Stable [v5.0](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.0) remains available. Earlier releases remain available for fallback: [v4.8.3](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.3) and [v4.8.5 diagnostic prerelease](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v4.8.5). Original 1K-FA support and firmware editing remain experimental.
 
 Based on v4.8.5 diagnostics. v5.0 introduces a persistent legacy parser, status-family identification, structured CAT report logging and a bounded passive-first connection. It also adds bounded status recovery, command-stage diagnostics and a longer transaction watchdog without extending valid telemetry lifetime. v5.0.1 restores ordinary modern-protocol control access in RX during alarms and mirrors the TUNE indicator from LCD replies. Synthetic tests do not prove physical communication on the original 1K-FA; hardware testing is still required.
+
+### v5.0.6 — alarm history across modern models and Settings cleanup
+
+The new alarm-history action is firmware-traced for PK1 (2K-FA), PK2 (1.3K-FA), PK3 (1.5K-FA), PK4 (1.5K-Taurus) and PK5 (1.0K-Taurus with the confirmed `10T` wire identity). It continues to require Standby/RX, a validated history screen and no active alarm. The original 1K-FA uses a different protocol; the chord is not enabled there. The ambiguous `10K` identity remains monitor-only. PK5 menu navigation is enabled only in Standby/RX; RF controls remain restricted. No command to clear the 2K-FA's retained SWR warning without restart has been verified. Clearing the stored history never masks the received warning or alarm codes.
+
+Status diagnostics are now embedded in Settings; the dashboard retains its live warning/alarm descriptions and SWR meters. The monitor's ATU/filter lookup tab is removed; manual table lookup remains in the firmware editor. No hardware validation beyond the 2K-FA v5.0.5 history-clear result has been reported.
 
 ### v5.0.5 — 2K-FA alarm-log clear (experimental)
 
@@ -18,7 +24,7 @@ Based on v5.0.2. In Standby/RX, one click queues one documented TUNE key (0x09),
 
 ### Raw status diagnostics (modern USB/serial and compatible LAN)
 
-The dashboard keeps the raw WARN/ALARM code pair and shows both documented descriptions. Choose **Status diagnostics…** beneath the readouts to see the latest received frame, byte count, UTC timestamp, parser result, received and calculated checksum, exact warning/alarm bytes, full HEX and printable ASCII. **Export status report…** saves the latest 600 captured status exchanges in a local text report, including rejected responses and the before/after warning codes. Copy latest copies the currently captured sample. No extra queries, control keys, or alarm clears are sent by the diagnostic.
+The dashboard keeps the raw WARN/ALARM code pair and shows both documented descriptions. Choose **App settings → Status diagnostics** to see the latest received frame, byte count, UTC timestamp, parser result, received and calculated checksum, exact warning/alarm bytes, full HEX and printable ASCII. **Export status report…** saves the latest 600 captured status exchanges in a local text report, including rejected responses and the before/after warning codes. Copy latest copies the currently captured sample. No extra queries, control keys, or alarm clears are sent by the diagnostic.
 
 For example, S / N is an antenna SWR warning / no alarm according to [SPE’s application programmer guide, pp. 9–10](https://www.spetlc.com/images/download/SPE_Application_Programmers_Guide.pdf). Clearing the stored alarm log may not change the live warning field; the capture shows whether the status bytes actually change. Unknown codes are explicitly identified; invalid frames are not used to infer a clear alarm.
 
@@ -49,7 +55,7 @@ All new coverage is synthetic; no live hardware was connected. Use the original 
 
 ## Remote power
 
-A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; no universal wake signal is sent by v5.0.5. See [remote power investigation](docs/REMOTE_POWER.md).
+A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; no universal wake signal is sent by v5.0.6. See [remote power investigation](docs/REMOTE_POWER.md).
 
 ## Existing dashboard features
 
@@ -67,7 +73,7 @@ The portable executable is unsigned and includes Python, Tk, Pillow and pySerial
 
 ## Set up CAT or antenna assignments on a 2K-FA
 
-1. Close SPE Term and older AmpSuite windows. Extract the ZIP to a new folder and run **M9XDT-AmpSuite-v5.0.5.exe**. Click the intro to skip it.
+1. Close SPE Term and older AmpSuite windows. Extract the ZIP to a new folder and run **M9XDT-AmpSuite-v5.0.6.exe**. Click the intro to skip it.
 2. Leave the radio in receive and the amp in standby. Choose **App settings → Connection → USB / serial**, select the amp’s COM port, press **Done** and **Connect**. F10 also opens the app navigation.
 3. Check that **2K-FA**, **Standby**, **RX** and the intended **INPUT** agree with the amplifier. Check the warning and alarm fields. A reported alarm does not block ordinary menu navigation. TUNE and entering Operate remain separate checked actions.
 4. Open **Amp menu**. This reads the display without sending a setup key. Compare the screen with your amplifier before making a change. If it is missing or differs, the normal SET/navigation keys remain available in RX, including during alarms. The LCD read retries automatically. Watch the physical display before making settings changes; tick **I’m watching the amp’s own LCD** to stop menu mirror requests.
@@ -119,7 +125,7 @@ The complete M9XDT intro plays in eight seconds on startup. Esc, Enter or Space 
 2. Check the package, model, hardware series and revision yourself. **KNOWN** means the package matches a normalised reference profile. **AUTO** means the program located a recognised layout without a full reference match. The June 2026 PK2 and PK3 contents are byte-identical. Filenames alone cannot identify the amplifier.
 3. The header shows the CAT and operating table offsets within their respective banks. Enter whole kHz in **Table lookup** to see the CAT ID, operating band, tuner slot and filter ID. This uses the last validated values. It cannot measure physical relays, tuning memories or transmission permission. Multiple matches remain visible.
 4. Press **Apply continuous HF preset** for the standard preset or enter your own edges and validate them. The separate 11 m split preset has been removed. Only the loaded copy changes; previously saved packages are not rewritten.
-5. Check the displayed edges. Use **Export diagnostics** to record the last validated table set as JSON. **Settings → ATU / filter segments** lists the rows and offers CSV export.
+5. Check the displayed edges. Use **Export diagnostics** to record the last validated table set as JSON. The firmware editor retains its table lookup and diagnostic JSON export.
 6. **Save as new package** requires a new filename with the same extension. The app verifies the encoded rows, package checksums and unchanged bytes, then reopens the result. It will not replace an existing file.
 
 ### Standard preset
@@ -138,7 +144,7 @@ AmpSuite supports live monitoring and controls separately from offline package e
 
 Press F10 or move the pointer to the top edge for the menu. Use F11 for full screen. Under **Settings → Connection**, explicitly select the USB COM port or enter a compatible SPE LAN-UNIT address. Close Settings and press **Connect**. Use one control client at a time. The connection is optional for file editing.
 
-**Settings → Front panel** includes the offline meter preview, analogue, segmented and RAG fade views, meter colours and background. Preview readings do not enable controls. **Settings → ATU / filter segments** can track a local rigctld source. Slot and filter IDs belong to the user-selected file. They do not confirm that the connected amp is running it. The 1.3K-FA V1 USB connection fix was confirmed working by a user on 21 December 2026. A 2K-FA operator confirmed live display in v4.8.1 and the front-panel TUNE fix during v4.8.2 testing. Verify menu selections and saved settings on the physical display. Both the standard 75-byte format and the 76-byte variants for the 1.3K-FA and 2K-FA retain checksum validation.
+**Settings → Front panel** includes the offline meter preview, analogue, segmented and RAG fade views, meter colours and background. Preview readings do not enable controls. The former live-monitor ATU / filter segments tab (including its local rigctld follow and CSV export) is removed. The firmware editor retains manual table lookup. Slot and filter IDs belong to the user-selected file. They do not confirm that the connected amp is running it. The 1.3K-FA V1 USB connection fix was confirmed working by a user on 21 December 2026. A 2K-FA operator confirmed live display in v4.8.1 and the front-panel TUNE fix during v4.8.2 testing. Verify menu selections and saved settings on the physical display. Both the standard 75-byte format and the 76-byte variants for the 1.3K-FA and 2K-FA retain checksum validation.
 
 [Predistortion notes](docs/PREDISTORTION.md) · [Support Craig via PayPal](https://paypal.me/CraigM9XDT)
 

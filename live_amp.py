@@ -6,11 +6,10 @@ import threading
 import time
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-import csv
 import webbrowser
 
 from firmware_core import BANDS
-from band_order import DISPLAY_BAND_IDS, segment_key
+from band_order import segment_key
 from analogue_meters import AnalogueMeter, meter_readings, DEMO_STATUS, rf_reading
 from platform_ui import serial_field
 from meter_samples import MeterSamples
@@ -20,7 +19,7 @@ from legacy_protocol import (LegacyPort, LegacyTrace, LegacyReplyError, LEGACY_M
                              STARTUP_TIMEOUT, STALE_STATUS_TIMEOUT, SESSION_WATCHDOG_TIMEOUT)
 from meter_appearance import (AppearanceDialog, Wallpaper, load_appearance, FRAME_RATES, RETURN_TIMES, RF_MODES, TEMP_SCALES, METER_LAYOUTS,
                               save_appearance)
-from amp_connection import (BACKLIGHT_KEYS, EMPTY, Endpoint, LEGACY_MODEL, lan_address, setup_display, panel_tune_case,
+from amp_connection import (BACKLIGHT_KEYS, EMPTY, Endpoint, LEGACY_MODEL, UNVERIFIED_TAURUS, ALARM_LOG_MODELS, lan_address, setup_display, panel_tune_case,
                             read_lcd, tune_context, tune_block_reason, open_endpoint, read_status,
                             perform_control, control_allowed)
 
@@ -85,7 +84,7 @@ class TuneLight:
                               "TUNE light OFF" if previous is True else ""))
 
     def observe(self, port, status):
-        if status[0] in (LEGACY_MODEL, "1.0K-Taurus") or time.monotonic() < self.next_read:
+        if status[0] in (LEGACY_MODEL, "1.0K-Taurus", UNVERIFIED_TAURUS) or time.monotonic() < self.next_read:
             return
         try:
             screen = read_lcd(port)
@@ -201,15 +200,11 @@ class Monitor:
         panel = self.panel = ttk.Frame(notebook, padding=12)
         notebook.add(panel, text="Live amplifier")
         self.feeds = {}
-        self.rows = []
-        self.model = self.family = ""
-        self.last_match = None
         self.retired = []
         self.endpoint = None
         self.legacy_trace = None
         self.status_history = None
-        self.status_window = None
-        self.status_window_state = None
+        self.status_view_state = None
         self.latest = None
         self.pending = None
         self.backlight_result = ""
@@ -263,7 +258,7 @@ class Monitor:
             value.grid(row=row*2+1, column=col, columnspan=span, sticky="ew", pady=(0, 5))
             self.values[i] = value
         # The compact raw code readout stays intact. Show the actual decoded
-        # warning and alarm independently, with direct access to wire evidence.
+        # warning and alarm independently. Wire evidence lives in Settings.
         status_line = ttk.Frame(face)
         status_line.grid(row=4, column=0, columnspan=8, sticky="ew", pady=(4, 1))
         status_line.columnconfigure(0, weight=1)
@@ -274,9 +269,6 @@ class Monitor:
         self.alarm_description = ttk.Label(status_line, text="Alarm: —", style="Small.TLabel",
                                            anchor="w", width=1, wraplength=300)
         self.alarm_description.grid(row=0, column=1, sticky="ew", padx=(3, 8))
-        self.status_diagnostics_button = ttk.Button(status_line, text="Status diagnostics…", width=0,
-                                                    command=self.open_status_diagnostics)
-        self.status_diagnostics_button.grid(row=0, column=2, padx=(3, 2), sticky="e")
         commands = self.command_panel = ttk.Frame(panel)
         commands.pack(fill="x", pady=(7, 3))
         keys = (
@@ -301,8 +293,7 @@ class Monitor:
                                       style="Small.TLabel")
         self.control_note.pack(fill="x", pady=(0, 3))
 
-        # Build the settings once; hiding the window doesn't discard preferences,
-        # the loaded segment table, or a running local radio frequency feed.
+        # Build once; hiding Settings preserves preferences and diagnostics.
         self.settings = tk.Toplevel(panel)
         self.settings.withdraw()
         self.settings.title("Live amplifier settings")
@@ -320,10 +311,10 @@ class Monitor:
         self.settings_tabs.pack(fill="both", expand=True)
         self.connection_tab = ttk.Frame(self.settings_tabs, padding=18)
         options = self.front_panel_tab = ttk.Frame(self.settings_tabs, padding=14)
-        self.segments = ttk.Frame(self.settings_tabs, padding=8)
+        self.diagnostics_tab = ttk.Frame(self.settings_tabs, padding=14)
         self.settings_tabs.add(self.connection_tab, text="Connection")
         self.settings_tabs.add(options, text="Front panel")
-        self.settings_tabs.add(self.segments, text="ATU / filter segments")
+        self.settings_tabs.add(self.diagnostics_tab, text="Status diagnostics")
         fields = self.connection_tab
         fields.columnconfigure(1, weight=1)
         ttk.Label(fields, text="Connection type").grid(row=0, column=0, sticky="w", padx=(0, 18), pady=8)
@@ -451,44 +442,8 @@ class Monitor:
             for meter in self.meters:
                 meter.bind("<Configure>", self.resize_dashboard, add="+")
 
-        self.package = ttk.Label(self.segments, style="Guide.TLabel")
-        self.package.pack(anchor="w", pady=(12, 5))
-        tools = ttk.Frame(self.segments)
-        tools.pack(fill="x")
-        ttk.Label(tools, text="Frequency (kHz)").pack(side="left")
-        self.freq = tk.StringVar()
-        self.entry = ttk.Entry(tools, textvariable=self.freq, width=9)
-        self.entry.pack(side="left", padx=6)
-        self.follow = tk.BooleanVar()
-        ttk.Checkbutton(tools, text="Follow local rigctld", variable=self.follow,
-                        command=self.toggle_radio).pack(side="left")
-        self.radio = ttk.Label(tools, text="Manual lookup")
-        self.radio.pack(side="left", padx=10, fill="x", expand=True)
-        self.band_filter = ttk.Combobox(tools, state="readonly", width=10,
-                                      values=("All bands", *(BANDS[i] for i in DISPLAY_BAND_IDS), "Additional"))
-        self.band_filter.set("All bands")
-        ttk.Button(tools, text="Export CSV", command=self.export_segments).pack(side="right", padx=(6, 0))
-        self.band_filter.pack(side="right")
-        self.band_filter.bind("<<ComboboxSelected>>", self.filter_rows)
-        self.summary = ttk.Label(self.segments, style="Banner.TLabel")
-        self.summary.pack(fill="x", pady=7)
-        frame = ttk.Frame(self.segments)
-        frame.pack(fill="both", expand=True)
-        cols = ("Band", "Start kHz", "End kHz", "ATU slot", "Filter ID")
-        self.grid = ttk.Treeview(frame, columns=cols, show="headings", selectmode="none", height=7)
-        for col in cols:
-            self.grid.heading(col, text=col)
-            self.grid.column(col, width=140 if col == cols[-1] else 95, anchor="center")
-        self.grid.tag_configure("odd", background="#203040")
-        self.grid.tag_configure("match", background="#00B4D8", foreground="#0F0F1A")
-        scroll = ttk.Scrollbar(frame, command=self.grid.yview)
-        self.grid.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
-        self.grid.pack(fill="both", expand=True)
-        ttk.Label(self.segments, text="Slot and filter IDs come from the open editor table. Actual relay positions and stored tuning values are not reported.",
-                  wraplength=700).pack(anchor="w", pady=(7, 0))
-        self.freq.trace_add("write", self.lookup)
-        self.set_image(None)
+        self.build_status_diagnostics()
+        self.settings_tabs.bind("<<NotebookTabChanged>>", lambda _: self.update_status_diagnostics())
         self.refresh_meters()
         panel.bind("<Destroy>", self.shutdown)
         self.timer = panel.after(100, self.tick)
@@ -504,8 +459,8 @@ class Monitor:
     def open_menu(self):
         if self.menu is not None:
             self.menu.lift()
-        elif (self.latest and self.latest[0] not in (LEGACY_MODEL, "1.0K-Taurus")
-              and "amp" in self.feeds and not self.pending):
+        elif (self.latest and self.latest[0] in ALARM_LOG_MODELS
+              and "amp" in self.feeds and not self.pending and not self.legacy_streaming()):
             self.menu = AmpMenu(self)
             self.refresh_controls()
 
@@ -528,6 +483,7 @@ class Monitor:
         self.settings.deiconify()
         self.settings.lift()
         self.settings.focus_set()
+        self.update_status_diagnostics()
 
     def close_settings(self):
         if self.appearance_dialog is not None and self.appearance_dialog.winfo_exists():
@@ -541,78 +497,6 @@ class Monitor:
         except (ImportError, OSError):
             ports = []
         self.port.configure(values=ports)
-
-    def set_image(self, image):
-        for i in range(len(self.rows)):
-            self.grid.delete(str(i))
-        self.rows = segment_rows(image)
-        self.family = image.profile.family if image else ""
-        self.package.configure(text=(f"{image.profile.label}   /   {len(self.rows)} segments"
-                                     if image else "Open a supported package in Firmware editor to see segments"))
-        self.last_match = None
-        for i, row in enumerate(self.rows):
-            self.grid.insert("", "end", iid=str(i), values=row, tags=self.stripe(i))
-        self.filter_rows()
-
-    def filter_rows(self, *_):
-        # Keep original row IDs so lookup remains correct when filtered.
-        selected = self.band_filter.get()
-        for i, row in enumerate(self.rows):
-            if selected == "All bands" or selected == row[0]:
-                self.grid.move(str(i), "", "end")
-            else:
-                self.grid.detach(str(i))
-        self.lookup()
-        if self.last_match and str(self.last_match[0]) in self.grid.get_children():
-            self.grid.see(str(self.last_match[0]))
-
-    def export_segments(self):
-        if not self.rows:
-            messagebox.showinfo("Export segments", "Open a package first.", parent=self.settings)
-            return
-        filename = filedialog.asksaveasfilename(parent=self.settings, defaultextension=".csv",
-                   filetypes=[("CSV spreadsheet", "*.csv")], initialfile="SPE_segments.csv")
-        if not filename:
-            return
-        try:
-            with open(filename, "w", newline="", encoding="utf-8-sig") as output:
-                writer = csv.writer(output)
-                writer.writerow(("Band", "Start kHz", "End kHz", "ATU slot", "Filter ID"))
-                writer.writerows(self.rows)
-        except OSError as exc:
-            messagebox.showerror("Export failed", str(exc), parent=self.settings)
-
-    @staticmethod
-    def stripe(i):
-        return ("odd",) if i % 2 else ()
-
-    def lookup(self, *_):
-        raw = self.freq.get().strip()
-        hits = matches(self.rows, int(raw)) if raw.isascii() and raw.isdigit() and len(raw)<=7 else []
-        prefix = "Radio" if self.follow.get() else "Manual"
-        if self.model and self.family and self.model not in self.family:
-            hits = []
-            msg = "Model mismatch or unconfirmed package family • lookup suspended"
-        elif not self.rows:
-            msg = "Segment table unavailable"
-        elif not raw:
-            msg = "Waiting for radio frequency" if self.follow.get() else "Enter a frequency or follow your radio"
-        elif not hits:
-            msg = "No matching segment • check whole kHz"
-        elif len(hits)>1:
-            msg = f"{len(hits)} overlapping segments • selection ambiguous"
-        else:
-            band, low, high, slot, filt = self.rows[hits[0]]
-            msg = f"{prefix}   /   {band}    {low}–{high} kHz      ATU slot {slot}      Filter ID {filt}"
-        self.summary.configure(text=msg)
-        if hits != self.last_match:
-            for i in self.last_match or []:
-                self.grid.item(str(i), tags=self.stripe(i))
-            for i in hits:
-                self.grid.item(str(i), tags=("match",))
-            self.last_match = hits
-            if hits and str(hits[0]) in self.grid.get_children():
-                self.grid.see(str(hits[0]))
 
     def transport_changed(self, *_):
         lan = self.transport.get() == "SPE LAN-UNIT"
@@ -644,20 +528,10 @@ class Monitor:
         self.refresh_vendor_buttons()
 
     def open_status_diagnostics(self):
-        if self.status_window is not None and self.status_window.winfo_exists():
-            self.status_window.deiconify()
-            self.status_window.lift()
-            self.update_status_diagnostics()
-            return
-        window = self.status_window = tk.Toplevel(self.panel)
-        window.title("AmpSuite — raw status diagnostics")
-        window.geometry("850x480")
-        window.minsize(560, 330)
-        window.transient(self.panel.winfo_toplevel())
-        window.protocol("WM_DELETE_WINDOW", self.close_status_diagnostics)
-        window.bind("<Escape>", lambda _: self.close_status_diagnostics())
-        body = ttk.Frame(window, padding=14)
-        body.pack(fill="both", expand=True)
+        self.open_settings(self.diagnostics_tab)
+
+    def build_status_diagnostics(self):
+        body = self.diagnostics_tab
         self.status_capture_heading = ttk.Label(body, style="Guide.TLabel", anchor="w")
         self.status_capture_heading.pack(fill="x", pady=(0, 5))
         ttk.Label(body, text="Received status frames, not the stored alarm log. Capture is read-only.",
@@ -678,18 +552,14 @@ class Monitor:
         self.export_status_button = ttk.Button(footer, text="Export status report…",
                                               command=self.export_status_report, style="Accent.TButton")
         self.export_status_button.pack(side="left", padx=8)
-        ttk.Button(footer, text="Close", command=self.close_status_diagnostics).pack(side="right")
-        self.status_window_state = None
+        self.status_view_state = None
         self.update_status_diagnostics()
 
     def close_status_diagnostics(self):
-        if self.status_window is not None:
-            self.status_window.destroy()
-        self.status_window = None
-        self.status_window_state = None
+        self.close_settings()
 
     def update_status_diagnostics(self):
-        if self.status_window is None or not self.status_window.winfo_exists():
+        if not hasattr(self, "status_capture_text") or not self.status_capture_text.winfo_exists():
             return
         history = self.status_history
         capture = history.latest() if history is not None else None
@@ -697,9 +567,9 @@ class Monitor:
         legacy = bool(self.endpoint and self.endpoint.transport == "LEGACY")
         fresh = bool(capture and time.monotonic() - capture.monotonic <= 1.0)
         state = (history, capture.number if capture else None, active, legacy, fresh)
-        if state == self.status_window_state:
+        if state == self.status_view_state:
             return
-        self.status_window_state = state
+        self.status_view_state = state
         if legacy:
             heading = "Original 1K-FA — separate binary protocol"
             detail = ("Use App settings → Connection → Export RS-232 diagnostic report for raw legacy traffic.\n"
@@ -722,17 +592,17 @@ class Monitor:
 
     def copy_status_capture(self):
         capture = self.status_history.latest() if self.status_history is not None else None
-        if capture is not None and self.status_window is not None:
-            self.status_window.clipboard_clear()
-            self.status_window.clipboard_append(capture.details())
+        if capture is not None:
+            self.settings.clipboard_clear()
+            self.settings.clipboard_append(capture.details())
 
     def export_status_report(self):
         history = self.status_history
         if history is None or history.latest() is None:
             return
-        path = filedialog.asksaveasfilename(parent=self.status_window,
+        path = filedialog.asksaveasfilename(parent=self.settings,
                     title="Save raw status diagnostic report",
-                    initialfile="AmpSuite-v5.0.4-Status.txt",
+                    initialfile="AmpSuite-Status.txt",
                     defaultextension=".txt", filetypes=[("Text report", "*.txt")])
         if not path:
             return
@@ -740,10 +610,10 @@ class Monitor:
             with open(path, "w", encoding="utf-8") as report:
                 report.write(history.report())
         except OSError as exc:
-            messagebox.showerror("Status diagnostic report", str(exc), parent=self.status_window)
+            messagebox.showerror("Status diagnostic report", str(exc), parent=self.settings)
         else:
             messagebox.showinfo("Status diagnostic report", "Saved locally. Review the report before sharing.",
-                                parent=self.status_window)
+                                parent=self.settings)
 
     def export_legacy_report(self):
         if self.legacy_trace is None:
@@ -868,15 +738,6 @@ class Monitor:
         self.display(None, "Connecting…")
         self.control_note.configure(text="Connecting… controls disabled")
 
-    def toggle_radio(self):
-        if self.follow.get():
-            self.start_feed("radio")
-        else:
-            self.stop_feed("radio")
-        self.entry.configure(state="readonly" if self.follow.get() else "normal")
-        self.freq.set("")
-        self.radio.configure(text="Connecting…" if self.follow.get() else "Manual lookup")
-
     def legacy_streaming(self):
         return bool(self.endpoint and self.endpoint.trace is not None and self.endpoint.trace.streaming)
 
@@ -895,8 +756,8 @@ class Monitor:
             else:
                 hint = "TUNE ready"
         self.tune_hint.configure(text=hint, foreground="#4DD87A" if hint == "TUNE ready" else "#FFB84D")
-        restricted = bool(self.latest and self.latest[0] in (LEGACY_MODEL, "1.0K-Taurus"))
-        self.menu_button.state(["!disabled"] if ready and not restricted else ["disabled"])
+        restricted = bool(self.latest and self.latest[0] in (LEGACY_MODEL, "1.0K-Taurus", UNVERIFIED_TAURUS))
+        self.menu_button.state(["!disabled"] if ready and self.latest[0] in ALARM_LOG_MODELS else ["disabled"])
         self.backlight_menu.state(["!disabled"] if ready and not restricted and self.latest[2] == "RX" else ["disabled"])
         if not self.latest or "amp" not in self.feeds:
             light = "Connect in RX to control the amplifier LCD."
@@ -952,7 +813,7 @@ class Monitor:
             if menu is None or not menu.can_clear_alarm_log():
                 return
             if not messagebox.askyesno("Clear alarm log",
-                    "Erase the stored 2K-FA alarm history? This cannot be undone.\n\n"
+                    f"Erase the stored {expected[0]} alarm history? This cannot be undone.\n\n"
                     "This is the TUNE + OPERATE history-clear action, not a reset of active warnings or protection. "
                     "The SWR warning may remain until restart.", parent=menu, default="no"):
                 return
@@ -1153,7 +1014,6 @@ class Monitor:
             connected_label += " • " + self.endpoint.trace.protocol_family
         self.status.configure(text=error or (connected_label if self.endpoint else "Offline"))
         self.refresh_controls()
-        self.model = data[0] if data else ""
         self.refresh_meters()
         legacy = bool(data and data[0] == LEGACY_MODEL)
         self.readout_titles[4].configure(text="DRIVE W" if legacy and data[1]=="Standby" else "OUT W")
@@ -1180,7 +1040,6 @@ class Monitor:
                                            foreground="#FFB84D" if data and w != "N" else "#A7EAF3")
         self.alarm_description.configure(text=f"Alarm: {ad} ({a})" if data else "Alarm: —",
                                          foreground="#FF4D4D" if data and a != "N" else "#A7EAF3")
-        self.lookup()
 
     def tick(self):
         if self.retired:
@@ -1255,12 +1114,10 @@ class Monitor:
                 continue
             if key == "amp":
                 self.display(data, error, stamp)
-            else:
-                self.radio.configure(text=error or "Radio VFO / localhost 4532")
-                self.freq.set("" if data is None else str(data))
         if self.menu is not None:
             self.menu.update_panel()
-        if getattr(self, "status_window", None) is not None:
+        if (hasattr(self, "diagnostics_tab") and self.settings.state() != "withdrawn"
+                and self.settings_tabs.select() == str(self.diagnostics_tab)):
             self.update_status_diagnostics()
         if self.demo_due is not None and time.monotonic() >= self.demo_due:
             self.refresh_meters()

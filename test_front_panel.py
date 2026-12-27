@@ -166,14 +166,16 @@ class PanelWorkflow(unittest.TestCase):
         self.wait_for(lambda: self.m.latest[-1] == "S / S")
         self.assertTrue(key.instate(["disabled"]))
 
-    def test_raw_status_window_and_descriptions_follow_fresh_frames(self):
+    def test_raw_status_settings_and_descriptions_follow_fresh_frames(self):
         self.amp.data = EXAMPLE.replace(b"N,N", b"S,N")
         self.m.connect.invoke()
         self.wait_for(lambda: self.m.latest and self.m.latest[-1]=="S / N")
         self.assertIn("Antenna SWR warning (S)", self.m.warning_description.cget("text"))
         self.assertIn("No alarms (N)", self.m.alarm_description.cget("text"))
-        self.m.status_diagnostics_button.invoke()
-        self.wait_for(lambda: self.m.status_window and "Warning: S (0x53" in
+        self.m.open_status_diagnostics()
+        self.assertEqual(self.m.settings_tabs.select(), str(self.m.diagnostics_tab))
+        self.assertIs(self.m.status_capture_text.winfo_toplevel(), self.m.settings)
+        self.wait_for(lambda: "Warning: S (0x53" in
                       self.m.status_capture_text.get("1.0", "end"))
         text = self.m.status_capture_text.get("1.0", "end")
         self.assertIn("byte offset 67", text)
