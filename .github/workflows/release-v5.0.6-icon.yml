@@ -1,0 +1,97 @@
+name: AmpSuite v5.0.6 Windows icon patch
+on:
+  push:
+    branches: ['build/ampsuite-v5.0.6-icon-patch']
+    paths: ['.github/workflows/release-v5.0.6-icon.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ampsuite-v5.0.6-icon-patch
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/build/ampsuite-v5.0.6-icon-patch'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install pinned build dependencies
+        run: python -m pip install pyserial==3.5 pillow==13.0.0 pyinstaller==6.11.1
+      - name: Generate and verify seven icon sizes
+        run: |
+          python generate_app_icon.py
+          python -c "from PIL import Image; i=Image.open('assets/AmpSuite.ico'); assert i.ico.sizes()=={(n,n) for n in (16,24,32,48,64,128,256)}; [i.ico.getimage((n,n)).load() for n in (16,24,32,48,64,128,256)]; print(i.ico.sizes())"
+      - name: Test full source suite (including UTF-8 status export)
+        run: python -m unittest discover -v
+      - name: Build Windows x64 v5.0.6
+        run: python -m PyInstaller --noconfirm --onefile --windowed --name M9XDT-AmpSuite-v5.0.6 --icon assets/AmpSuite.ico --hidden-import PIL.WebPImagePlugin --add-data "assets;assets" --add-data "firmware_index.json;." spe_firmware_editor.py
+      - name: Verify executable icon resources
+        run: |
+          python -c "import struct, pathlib, pefile; b=pathlib.Path('assets/AmpSuite.ico').read_bytes(); count=struct.unpack_from('<H',b,4)[0]; entries=[struct.unpack_from('<II',b,6+i*16+8) for i in range(count)]; expected={b[o:o+s] for s,o in entries}; p=pefile.PE('dist/M9XDT-AmpSuite-v5.0.6.exe'); icon=next(e for e in p.DIRECTORY_ENTRY_RESOURCE.entries if e.id==3); actual={p.get_data(lang.data.struct.OffsetToData,lang.data.struct.Size) for e in icon.directory.entries for lang in e.directory.entries}; assert expected.issubset(actual), 'Executable does not contain all seven custom icon images'; print('Verified',len(expected),'embedded icon images')"
+      - name: Verify UI startup and package release
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path "dist/M9XDT-AmpSuite-v5.0.6.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList "--gui-smoke-test" -PassThru
+          if (!$p.WaitForExit(120000)) { $p.Kill(); throw "UI smoke test timed out" }
+          if ($p.ExitCode -ne 0) { throw "UI smoke test exited $($p.ExitCode)" }
+          New-Item -ItemType Directory -Path out, package -Force | Out-Null
+          Copy-Item $exe package/
+          Copy-Item assets/AmpSuite.ico package/
+          Copy-Item README.md, RELEASE-5.0.6.md, LICENSE package/
+          $bin = Get-FileHash -Algorithm SHA256 $exe
+          $bin.Hash.ToLower() + "  M9XDT-AmpSuite-v5.0.6.exe" | Set-Content package/SHA256SUMS.txt -Encoding ascii
+          Compress-Archive -Path package/* -DestinationPath out/M9XDT-AmpSuite-v5.0.6-Windows-x64-icon-patch.zip
+          python -c "import zipfile; z=zipfile.ZipFile('out/M9XDT-AmpSuite-v5.0.6-Windows-x64-icon-patch.zip'); assert z.testzip() is None; assert 'M9XDT-AmpSuite-v5.0.6.exe' in z.namelist(); print(z.namelist())"
+          $zip = Get-FileHash -Algorithm SHA256 out/M9XDT-AmpSuite-v5.0.6-Windows-x64-icon-patch.zip
+          $zip.Hash.ToLower() + "  M9XDT-AmpSuite-v5.0.6-Windows-x64-icon-patch.zip" | Set-Content out/SHA256SUMS-icon-patch.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AmpSuite-v5.0.6-Windows-x64-icon-patch
+          path: out/*
+          if-no-files-found: error
+  publish-icon-patch:
+    needs: build
+    if: github.ref == 'refs/heads/build/ampsuite-v5.0.6-icon-patch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: AmpSuite-v5.0.6-Windows-x64-icon-patch
+          path: out
+      - name: Verify and publish icon-only package to existing v5.0.6 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v5.0.6
+          zip=M9XDT-AmpSuite-v5.0.6-Windows-x64-icon-patch.zip
+          sums=SHA256SUMS-icon-patch.txt
+          (cd out && sha256sum -c "$sums")
+          python -m zipfile -t "out/$zip"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha')" = "80e4db53bb239bb5fc05a12de2d25b34004cd6e5"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,tagName,assets,body > before.json
+          jq -e --arg tag "$tag" --arg zip "$zip" --arg sums "$sums" '.tagName==$tag and (.isDraft|not) and all(.assets[]; .name!=$zip and .name!=$sums)' before.json
+          gh release upload "$tag" "out/$zip" "out/$sums" --repo "$GITHUB_REPOSITORY"
+          zip_digest="sha256:$(sha256sum "out/$zip" | cut -d' ' -f1)"
+          sum_digest="sha256:$(sha256sum "out/$sums" | cut -d' ' -f1)"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > after.json
+          jq -e --arg zip "$zip" --arg sums "$sums" --arg zd "$zip_digest" --arg sd "$sum_digest" '
+            any(.assets[]; .name == $zip and .state == "uploaded" and .digest == $zd)
+            and any(.assets[]; .name == $sums and .state == "uploaded" and .digest == $sd)
+          ' after.json
+          jq -r '.body // ""' after.json > notes.md
+          printf '\n\n## Windows application icon patch (v5.0.6)\n\nUse **%s** for the new AmpSuite RF-meter desktop, Explorer, taskbar and window icon. It includes the multi-resolution .ico for shortcuts. App version and amplifier functionality remain v5.0.6; no firmware changes. The original Windows package remains available for rollback. Verify the patch with **%s**.\n\nPatch source: https://github.com/%s/commit/%s\n' "$zip" "$sums" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+          jq -r '.html_url, (.assets[] | .browser_download_url)' after.json
