@@ -132,6 +132,16 @@ The complete M9XDT intro plays in eight seconds on startup. Esc, Enter or Space 
 5. Check the displayed edges. Use **Export diagnostics** to record the last validated table set as JSON. The firmware editor retains its table lookup and diagnostic JSON export.
 6. **Save as new package** requires a new filename with the same extension. The app verifies the encoded rows, package checksums and unchanged bytes, then reopens the result. It will not replace an existing file.
 
+### Filter map preview
+
+Open **F10 → Firmware → Filter map** with no file loaded to explore the seven 2K-FA output paths. Enter whole kHz or double-click a row. For example, 27555 selects schematic ID 1, relays K3 and K4. The upper path owns each shared crossover. The chart includes 30000 and 54000 kHz. These limits describe the drawing only.
+
+Open a supported file for a comparison with the last validated values. The band grid shows the stored IDs. **Operating rows** lists individual ATU slots. For the two recognised PK1 layouts, **Check ranges** distinguishes different IDs from frequencies outside the drawing. Only different IDs contribute to the highlighted kHz count. A missing operating row leaves the reference visible without claiming that a relay is selected. PK2–PK5 show stored IDs and harmonic frequencies only.
+
+The **Response curve** shows ideal insertion attenuation clipped at 80 dB. The H2–H5 figures are extra attenuation relative to the carrier, modelled with ideal components and 50 Ω ports. The stored filter takes precedence where it differs from the drawing. These estimates cannot establish emissions, safe power or actual relay behaviour. Confirm the board revision independently. The [SPE 2K-FA schematic](https://www.cqham.ru/forum/attachment.php?attachmentid=240539&d=1471251454#page=29) shows the control and network on PDF pages 29–30.
+
+**Export diagnostics** includes the static comparison and the current valid frequency lookup. The viewer closes when the validated image changes. The map is read-only and has no effect on firmware bytes, preset logic or live commands.
+
 ### Standard preset
 
 The standard preset keeps matching CAT and operating boundaries. There is no longer a separate 11 m split preset in the editor. Previously saved packages can still be inspected normally.

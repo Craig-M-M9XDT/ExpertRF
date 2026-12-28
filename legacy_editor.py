@@ -3,6 +3,8 @@
 from pathlib import Path
 from copy import deepcopy
 from band_order import DISPLAY_BAND_IDS
+from filter_map import mapped, path_label, report_for, inspect_frequency
+from filter_view import FilterView
 from platform_ui import ui_font
 import json
 from zipfile import BadZipFile
@@ -54,6 +56,8 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
     headings = ("Band", "CAT lower", "CAT upper", "Operating lower", "Operating upper")
     for column, heading in enumerate(headings):
         ttk.Label(fields, text=heading).grid(row=0, column=column, sticky="w", padx=4)
+    ttk.Label(fields, text="Filter / relays").grid(row=0, column=5, sticky="w", padx=5)
+    filters = {}
     variables = {}
     widgets = {}
     for display_row, band in enumerate(DISPLAY_BAND_IDS, 1):
@@ -64,6 +68,8 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
             widget = ttk.Entry(fields, textvariable=variable, width=12, state="disabled")
             widget.grid(row=display_row, column=column, sticky="ew", padx=4, pady=1)
             row_widgets.append(widget)
+        filters[band] = ttk.Label(fields, text="—", style="Small.TLabel")
+        filters[band].grid(row=display_row, column=5, sticky="w", padx=5)
         variables[band] = row_vars
         widgets[band] = row_widgets
     for column in range(1, 5):
@@ -100,6 +106,19 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
     ttk.Label(probe, textvariable=reading).grid(row=0, column=2, sticky="w")
     ttk.Label(probe, text="Last validated values", style="Small.TLabel").grid(row=0, column=3, sticky="e")
 
+    viewer = None
+
+    def open_map():
+        nonlocal viewer
+        if viewer is not None and viewer.winfo_exists():
+            viewer.lift()
+            viewer.entry.focus_set()
+            return
+        viewer = FilterView(tab, current["image"], khz.get())
+
+    map_button = ttk.Button(chooser, text="Filter map", command=open_map)
+    map_button.grid(row=0, column=4, padx=(6, 0), sticky="e")
+
     def lookup(*_):
         image = current["image"]
         value = khz.get().strip()
@@ -118,6 +137,14 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
             detail = "Shared edge at slots " + " / ".join(str(r.slot) for r in rows)
         else:
             detail = "No operating row"
+        if mapped(image) and rows:
+            result = inspect_frequency(image, int(value))
+            if result["mismatch"]:
+                detail += f"  •  Check ID {result['reference_id']}"
+            elif result["reference_id"] is None:
+                detail += "  •  Off chart"
+            elif result["model_id"] is not None:
+                detail += "  •  " + path_label(result["model_id"])
         reading.set(f"{cat}    •    {detail}")
 
     khz.trace_add("write", lookup)
@@ -141,13 +168,35 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
         save_button.configure(state=state)
 
     def refresh_fields():
+        nonlocal viewer
+        if viewer is not None and viewer.winfo_exists():
+            viewer.destroy()
+        viewer = None
         lookup()
         image = current["image"]
+        report = current["report"]
+        map_button.configure(state="disabled" if report and image is None else "normal")
+        warnings = []
+        if image is not None:
+            info = report["filter_map"] = report_for(image)
+            warnings = [r for r in info["exceptions"] if r["reference_id"] is not None]
+            count = info["mismatch_khz_count"]
+            map_button.configure(text=f"Filter map  •  {count:,} kHz differ" if count else "Filter map")
+        else:
+            map_button.configure(text="Filter map")
         if on_image:
             on_image(image)
         for band, row_vars in sorted(variables.items()):
             cats = image.cat_for(band) if image else []
             subs = image.sub_for(band) if image else []
+            ids = sorted({row.filter for row in subs})
+            physical = image is not None and mapped(image)
+            label = " / ".join(str(i) for i in ids) or "—"
+            if physical and len(ids) == 1:
+                label += "   " + path_label(ids[0])
+            flagged = any(r.filter == w["stored_id"] and r.low <= w["high_khz"] and w["low_khz"] <= r.high
+                          for r in subs for w in warnings)
+            filters[band].configure(text=label, foreground="#FFB84D" if flagged else "#8EA8C0")
             values = (
                 cats[0].low if cats else "",
                 cats[0].high if cats else "",
@@ -268,7 +317,7 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
 
     summary = tk.StringVar(value="PK1–PK5   /   Local file or ZIP collection")
     if local_only:
-        ttk.Label(chooser, textvariable=summary, style="Small.TLabel").grid(row=0, column=1, sticky="w", padx=14)
+        ttk.Label(chooser, textvariable=summary, style="Small.TLabel", width=1).grid(row=0, column=1, sticky="ew", padx=10)
         ttk.Button(chooser, text="Open firmware…", command=open_other, style="Accent.TButton").grid(row=0, column=0, sticky="w")
     else:
         ttk.Button(chooser, text="Load indexed", command=load_indexed).grid(row=0, column=2, padx=(8, 0))
@@ -350,6 +399,9 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
         report = current["report"]
         if not report:
             return
+        value = viewer.khz.get().strip() if viewer is not None and viewer.winfo_exists() else khz.get().strip()
+        if current["image"] and value.isascii() and value.isdigit() and len(value) <= 5 and int(value):
+            report = dict(report, frequency_check=inspect_frequency(current["image"], int(value)))
         path = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("JSON", "*.json")])
         if not path:
             return
