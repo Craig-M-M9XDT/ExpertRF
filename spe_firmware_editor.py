@@ -1,6 +1,7 @@
 """M9XDT AmpSuite: independent amplifier monitoring, control and firmware tools."""
 
 import argparse
+import sys
 import tkinter as tk
 from platform_ui import ui_font
 from tkinter import messagebox, ttk
@@ -9,12 +10,13 @@ import webbrowser
 from live_amp import Monitor
 from app_shell import AppShell
 from rounded_controls import install_rounded_styles
-from firmware_core import catalog_entries
+from app_version import VERSION
+from firmware_core import app_root
 from legacy_editor import add_legacy_tab
 from startup import Intro
 
 
-TITLE = "M9XDT AmpSuite v5.0.6"
+TITLE = f"M9XDT AmpSuite v{VERSION}"
 COPYRIGHT = "Copyright © 2026 Craig Magee (M9XDT). All rights reserved."
 PAYPAL = "https://paypal.me/CraigM9XDT"
 SPE_SUPPORT = "https://www.spetlc.com/en/download-3kfa-uk.html"
@@ -35,10 +37,24 @@ GUIDE = (
 )
 
 
+def install_app_icon(root):
+    """Set the window icon and default for subsequently created top-levels."""
+    assets = app_root() / "assets"
+    paths = [assets / f"AmpSuite-{n}.png" for n in (16, 32, 48, 64)]
+    paths.append(assets / "AmpSuite.png")
+    images = [tk.PhotoImage(master=root, file=str(path)) for path in paths if path.is_file()]
+    if not images:
+        return False
+    root.iconphoto(True, *images)
+    root._ampsuite_icons = images
+    return True
+
+
 def app(*, smoke_test=False, skip_intro=False):
     root = tk.Tk()
     root.withdraw()
     root.title(TITLE)
+    icon_installed = install_app_icon(root)
     root.geometry(f"{min(1160, root.winfo_screenwidth()-60)}x{min(830, root.winfo_screenheight()-90)}")
     root.minsize(min(960, root.winfo_screenwidth()-60), min(680, root.winfo_screenheight()-90))
     root.configure(bg="#0F0F1A")
@@ -110,7 +126,7 @@ def app(*, smoke_test=False, skip_intro=False):
                     font=ui_font(8, semibold=True), padding=(0, 1))
 
     install_rounded_styles(root, style)
-    shell = AppShell(root, "AmpSuite v5.0.6")
+    shell = AppShell(root, f"AmpSuite v{VERSION}")
     notebook = shell.deck
     monitor = Monitor(notebook)
     editor = add_legacy_tab(notebook, local_only=True)
@@ -124,28 +140,6 @@ def app(*, smoke_test=False, skip_intro=False):
         ttk.Label(howto, text=detail, wraplength=735, justify="left").pack(anchor="w")
     ttk.Button(howto, text="PureSignal / predistortion research", command=lambda: webbrowser.open("https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/blob/v4.8.3/docs/PREDISTORTION.md")).pack(anchor="w", pady=(7, 0))
     ttk.Button(howto, text="SPE downloads and support", command=lambda: webbrowser.open(SPE_SUPPORT)).pack(anchor="w", pady=16)
-
-    catalogue = ttk.Frame(notebook, padding=16)
-    notebook.add(catalogue, text="Recovered releases")
-    ttk.Label(catalogue, text="Reference catalogue", style="Title.TLabel").pack(anchor="w")
-    ttk.Label(catalogue, text="Match your locally obtained file to the catalogue by SHA-256.").pack(anchor="w", pady=(2, 8))
-    frame = ttk.Frame(catalogue)
-    frame.pack(fill="both", expand=True)
-    listing = tk.Text(frame, background="#0F0F1A", foreground="#C8D8E8",
-                      font=ui_font(10, mono=True), wrap="none")
-    vertical = ttk.Scrollbar(frame, orient="vertical", command=listing.yview)
-    horizontal = ttk.Scrollbar(frame, orient="horizontal", command=listing.xview)
-    listing.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
-    frame.columnconfigure(0, weight=1)
-    frame.rowconfigure(0, weight=1)
-    listing.grid(row=0, column=0, sticky="nsew")
-    vertical.grid(row=0, column=1, sticky="ns")
-    horizontal.grid(row=1, column=0, sticky="ew")
-    for entry in catalog_entries():
-        filename = entry["filename"]
-        support = "Check on open"
-        listing.insert("end", f"{filename:<44} {support}\n{entry['sha256']}\n\n")
-    listing.configure(state="disabled")
 
     about = ttk.Frame(notebook, padding=22)
     notebook.add(about, text="About & Donate")
@@ -174,7 +168,15 @@ def app(*, smoke_test=False, skip_intro=False):
         shell.start()
 
     if smoke_test:
+        from firmware_core import catalog_entries
+        assert catalog_entries(), "Missing firmware recognition index"
+        if getattr(sys, "frozen", False):
+            assert icon_installed, "Packaged AmpSuite icon is missing"
         assert root.title() == TITLE and "AmpSuite" in TITLE, "AmpSuite branding expected"
+        assert [button.cget("text") for button in shell.buttons.values()] == [
+            "Firmware", "Live amplifier", "Guide", "About"
+        ], "Unexpected navigation pages"
+        assert shell.settings_button.cget("text") == "Settings"
         assert notebook.current is monitor.panel, "Live amplifier must be the startup page"
         assert monitor.settings.state() == "withdrawn", "Settings must start hidden"
         intro = Intro(root, begin)

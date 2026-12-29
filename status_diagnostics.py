@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 import threading
 import time
 
+from app_version import VERSION
+
 WARNING_CODES = {
     "N": "No warnings",
     "M": "Amplifier alarm",
@@ -145,7 +147,7 @@ class StatusHistory:
 
     def report(self):
         entries, count = self.snapshot()
-        lines = ["M9XDT AmpSuite v5.0.6 — modern SPE status diagnostics",
+        lines = [f"M9XDT AmpSuite v{VERSION} — modern SPE status diagnostics",
                  f"Connection: {self.endpoint_label}",
                  "This is received status telemetry, not the amplifier alarm-history log.",
                  "Offsets are zero-based. Nonprintable ASCII bytes are shown as dots.",
