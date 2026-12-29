@@ -1,12 +1,12 @@
-# M9XDT AmpSuite v5.0.8
+# M9XDT AmpSuite v5.1
 
-**[Latest Windows x64 download and SHA-256 checksum](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/latest)** · [v5.0.8 changes](RELEASE-5.0.8.md) · [Model test results](docs/VERIFICATION.md)
+**[Download v5.1 for Windows, macOS and Linux](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.1)** · [v5.1 release notes](RELEASE-5.1.md) · [Model test results](docs/VERIFICATION.md)
 
-**v5.0.8 cross-model USB patch (same release):** [download the updated Windows ZIP](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/download/v5.0.8/M9XDT-AmpSuite-v5.0.8-USB-Power-On-Windows-x64.zip). Direct **USB Power on** is available for previously identified 1.3K-FA, 1.5K-FA, 2K-FA, 1.5K-Taurus and 1.0K-Taurus (confirmed 10T only). Taurus wake is experimental; SPE documents USB remote power but the exact pulse is not yet hardware-verified. Connect once to identify the amp, switch it off (Power off where supported, otherwise physically), then select USB Power on and confirm unchanged direct USB, rear mains ON, front panel OFF and RF/PTT inhibited. The app sends one pulse and requires fresh checksum-valid status from the same model. No wake for startup, ordinary Connect, LAN, original 1K-FA RS-232 or ambiguous ID 10K. Standalone physical test: 2K-FA; community evidence: 1.3K-FA, 1.5K-FA and 2K-FA. Integrated physical verification remains pending. The original v5.0.8 ZIP remains available as rollback.
+**Cross-model USB power on (retained from v5.0.8):** [download the updated Windows ZIP](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/download/v5.0.8/M9XDT-AmpSuite-v5.0.8-USB-Power-On-Windows-x64.zip). Direct **USB Power on** is available for previously identified 1.3K-FA, 1.5K-FA, 2K-FA, 1.5K-Taurus and 1.0K-Taurus (confirmed 10T only). Taurus wake is experimental; SPE documents USB remote power but the exact pulse is not yet hardware-verified. Connect once to identify the amp, switch it off (Power off where supported, otherwise physically), then select USB Power on and confirm unchanged direct USB, rear mains ON, front panel OFF and RF/PTT inhibited. The app sends one pulse and requires fresh checksum-valid status from the same model. No wake for startup, ordinary Connect, LAN, original 1K-FA RS-232 or ambiguous ID 10K. Standalone physical test: 2K-FA; community evidence: 1.3K-FA, 1.5K-FA and 2K-FA. Integrated physical verification remains pending. The original v5.0.8 ZIP remains available as rollback.
 
 AmpSuite v5.0.7 recognises the 76-byte `15K` status reply from the 1.5K-FA. Close SPE Term, choose **Settings → Connection → USB / serial**, select the amplifier’s COM port and connect. **Settings → Status diagnostics** shows the checksum and parser result. This fix requires no amplifier firmware change.
 
-The Releases tab has been removed. The editor uses an internal index to recognise local packages. The Windows build includes the RF meter icon. Original 1K-FA support and offline firmware editing remain experimental.
+The Releases tab has been removed. The editor uses an internal index to recognise local packages. Native packages include the M9XDT RF meter icon. Original 1K-FA support and offline firmware editing remain experimental.
 
 **Download history:** 362 recorded Windows build downloads (431 uploaded asset downloads including checksums) as of 27 December 2026, before release cleanup. [Archived per-version download statistics](RELEASE-DOWNLOAD-HISTORY.md). These counts are not unique installations.
 
@@ -67,7 +67,7 @@ A powered-down amplifier cannot supply normal telemetry. Remote ON is a differen
 
 ## Existing dashboard features
 
-Windows x64 · Craig Magee, M9XDT
+Windows x64 · macOS Intel / Apple Silicon · Linux x64 · Craig Magee, M9XDT
 
 RF Output spans two columns in all three meter layouts. The upper-right window has antenna SWR above ATU SWR, each a compact horizontal bar and numeric reading. PA voltage, PA current and temperature share the lower row. Both SWR readings are sourced independently from reported telemetry; original 1K-FA does not report antenna-side SWR.
 
@@ -77,11 +77,11 @@ To see the layout without a connection, open **App settings → Front panel**, t
 
 Use the dashboard to send the front-panel TUNE key, open the amplifier’s CAT and antenna menus, and watch the power meter change scale with the 2K-FA. All three meter layouts have adjustable motion and return speed after TX.
 
-The portable executable is unsigned and includes Python, Tk, Pillow and pySerial. No amplifier firmware update is needed.
+The portable native packages include Python, Tk, Pillow and pySerial. No amplifier firmware update is needed. The Windows and Linux executables are unsigned and the macOS application is not Developer ID-notarised. See [platform installation instructions](START-HERE-5.1.md).
 
 ## Set up CAT or antenna assignments on a 2K-FA
 
-1. Close SPE Term and older AmpSuite windows. Extract the ZIP to a new folder and run **M9XDT-AmpSuite-v5.0.8.exe**. Click the intro to skip it.
+1. Close SPE Term and older AmpSuite windows. Extract the package to a new folder and launch AmpSuite as described in [START-HERE-5.1.md](START-HERE-5.1.md). Click the intro to skip it.
 2. Leave the radio in receive and the amp in standby. Choose **App settings → Connection → USB / serial**, select the amp’s COM port, press **Done** and **Connect**. F10 also opens the app navigation.
 3. Check that **2K-FA**, **Standby**, **RX** and the intended **INPUT** agree with the amplifier. Check the warning and alarm fields. A reported alarm does not block ordinary menu navigation. TUNE and entering Operate remain separate checked actions.
 4. Open **Amp menu**. This reads the display without sending a setup key. Compare the screen with your amplifier before making a change. If it is missing or differs, the normal SET/navigation keys remain available in RX, including during alarms. The LCD read retries automatically. Watch the physical display before making settings changes; tick **I’m watching the amp’s own LCD** to stop menu mirror requests.
@@ -123,7 +123,7 @@ Select **App settings → Front panel → Meter motion**. The default targets 60
 
 **App settings → Front panel → Return after TX** defaults to Gentle (1.2 s). Choose Quick (0.6 s), Slow (2 s) or Instant. Instant meter motion disables this effect. On return to RX the needles and bars settle while the numbers and mode update immediately. Missing SWR and PA readings show a dash. Temperature stays live. A new transmission, an alarm or a lost connection cancels the return.
 
-Only the visual meter positions are smoothed. The numbers and operating state update with the latest received sample or the selected RF statistic. The amplifier is polled at about five status requests per second when the link is responsive. Actual timing depends on the PC, the link and the amplifier. The LCD is requested periodically to track the TUNE indicator and more frequently while the menu is open; unsuccessful reads are retried with backoff. The display scale for temperature should match the amplifier’s setting.
+Only the visual meter positions are smoothed. The numbers and operating state update with the latest received sample or the selected RF statistic. The normal status cadence is about five requests per second. Responsive direct USB TX on selected modern models can target eight requests per second, with the original cadence retained for RX, LAN, legacy, alarms and slower links. Actual timing depends on the PC, the link and the amplifier. The LCD is requested periodically to track the TUNE indicator and more frequently while the menu is open; unsuccessful reads are retried with backoff. The display scale for temperature should match the amplifier’s setting.
 
 The complete M9XDT intro plays in eight seconds on startup. Esc, Enter or Space skips it. **About → Replay M9XDT intro** plays it again. The command-line option `--no-intro` opens the dashboard directly.
 
@@ -150,7 +150,7 @@ AmpSuite supports live monitoring and controls separately from offline package e
 
 ## Live amplifier
 
-Press F10 or move the pointer to the top edge for the menu. Use F11 for full screen. Under **Settings → Connection**, explicitly select the USB COM port or enter a compatible SPE LAN-UNIT address. Close Settings and press **Connect**. Use one control client at a time. The connection is optional for file editing.
+Press F10 or move the pointer to the top edge for the menu. Use F11 for full screen. Under **Settings → Connection**, explicitly select the USB serial device (COM on Windows, /dev/cu.* on macOS, /dev/ttyUSB* or /dev/ttyACM* on Linux), or enter a compatible SPE LAN-UNIT address. Close Settings and press **Connect**. Use one control client at a time. The connection is optional for file editing.
 
 **Settings → Front panel** includes the offline meter preview, analogue, segmented and RAG fade views, meter colours and background. Preview readings do not enable controls. The former live-monitor ATU / filter segments tab (including its local rigctld follow and CSV export) is removed. The firmware editor retains manual table lookup. Slot and filter IDs belong to the user-selected file. They do not confirm that the connected amp is running it. The 1.3K-FA V1 USB connection fix was confirmed working by a user on 21 December 2026. A 2K-FA operator confirmed live display in v4.8.1 and the front-panel TUNE fix during v4.8.2 testing. Verify menu selections and saved settings on the physical display. Both the standard 75-byte format and the 76-byte variants for the 1.3K-FA and 2K-FA retain checksum validation.
 
@@ -158,7 +158,7 @@ Press F10 or move the pointer to the top edge for the menu. Use F11 for full scr
 
 ## Build from source
 
-Use 64-bit Python 3.12 with Tk on Windows. Run **Build_Editor_Windows.cmd** from the extracted source folder to install the build dependencies and create a single executable in **dist**. To use the custom icon when running from source, run `py -3.12 generate_app_icon.py` once. With Pillow and pySerial installed, you can also run `py -3.12 spe_firmware_editor.py` directly. Run `py -3.12 -m unittest discover -v` on a desktop. Tests needing private firmware skip when no fixture directory is provided. See the verification report for the optional environment variables.
+Use Python 3.12 with Tk and install Pillow and pySerial on your platform. The [native release workflow](.github/workflows/release-v5.1.yml) documents packaging and smoke tests. On Windows, Run **Build_Editor_Windows.cmd** from the extracted source folder to install the build dependencies and create a single executable in **dist**. To use the custom icon when running from source, run `py -3.12 generate_app_icon.py` once. With Pillow and pySerial installed, you can also run `py -3.12 spe_firmware_editor.py` directly. Run `py -3.12 -m unittest discover -v` on a desktop. Tests needing private firmware skip when no fixture directory is provided. See the verification report for the optional environment variables.
 
 ## Experimental use
 

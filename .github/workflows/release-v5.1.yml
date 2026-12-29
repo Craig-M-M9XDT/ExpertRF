@@ -1,0 +1,127 @@
+name: AmpSuite v5.1 native cross-platform release
+on:
+  push:
+    branches: ['build/ampsuite-v5.1', 'main']
+    paths: ['.github/workflows/release-v5.1.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ampsuite-v5.1-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: Windows-x64
+          - os: ubuntu-22.04
+            target: Linux-x64
+          - os: macos-15
+            target: macOS-arm64
+          - os: macos-15-intel
+            target: macOS-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned native dependencies
+        run: python -m pip install pyserial==3.5 pillow==13.0.0 pyinstaller==6.11.1
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libtk8.6
+      - name: Generate AmpSuite icons
+        run: python generate_app_icon.py
+      - name: Full regression suite (Windows and macOS)
+        if: runner.os != 'Linux'
+        run: python ci_performance.py
+      - name: Full regression suite (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python ci_performance.py
+      - name: Build, extract and verify native Windows/macOS package
+        if: runner.os != 'Linux'
+        run: python package_v51.py ${{ matrix.target }}
+      - name: Build, extract and verify native Linux package
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python package_v51.py ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AmpSuite-v5.1-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 30
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: AmpSuite-v5.1-*
+          path: out
+          merge-multiple: true
+      - name: Verify all four native archives and publish a new release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v5.1
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "$api/branches/main" --jq '.commit.sha')" = "$GITHUB_SHA"
+          test "$(gh api "$api/releases/latest" --jq '.tag_name')" = v5.0.8
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+             gh api "$api/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::Tag or release $tag already exists"
+            exit 1
+          fi
+          files=(M9XDT-AmpSuite-v5.1-Windows-x64.zip M9XDT-AmpSuite-v5.1-Linux-x64.tar.gz M9XDT-AmpSuite-v5.1-macOS-arm64.zip M9XDT-AmpSuite-v5.1-macOS-x64.zip)
+          test "$(find out -maxdepth 1 -type f | wc -l)" -eq 8
+          (
+            cd out
+            for file in "${files[@]}"; do
+              sha256sum -c "$file.sha256"
+              if [[ "$file" == *.zip ]]; then python -m zipfile -t "$file"; else tar -tzf "$file" >/dev/null; fi
+            done
+            sha256sum "${files[@]}" > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+          assets=()
+          for file in "${files[@]}"; do assets+=("out/$file"); done
+          assets+=(out/SHA256SUMS.txt)
+          expected=$(python -c 'import hashlib,json,sys,pathlib; print(json.dumps({pathlib.Path(p).name:"sha256:"+hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() for p in sys.argv[1:]}))' "${assets[@]}")
+          gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --latest=false --notes-file RELEASE-5.1.md --title 'M9XDT AmpSuite v5.1 — Windows, macOS and Linux'
+          id=$(gh api "$api/releases?per_page=100" | jq -er --arg tag "$tag" '.[] | select(.tag_name == $tag and .draft) | .id')
+          gh api "$api/releases/$id" > draft.json
+          jq -e --arg target "$GITHUB_SHA" --arg tag "$tag" --argjson expected "$expected" '
+            .draft and (.prerelease | not) and .tag_name == $tag and .target_commitish == $target
+            and (.assets | length == 5)
+            and all(.assets[]; .state == "uploaded" and .digest == $expected[.name])
+          ' draft.json
+          test "$(gh api "$api/branches/main" --jq '.commit.sha')" = "$GITHUB_SHA"
+          gh api -X PATCH "$api/releases/$id" -F draft=false -F prerelease=false -f make_latest=true > published.json
+          jq -e --arg tag "$tag" --argjson expected "$expected" '
+            (.draft | not) and (.prerelease | not) and .tag_name == $tag
+            and (.assets | length == 5)
+            and all(.assets[]; .state == "uploaded" and .digest == $expected[.name])
+          ' published.json
+          test "$(gh api "$api/git/ref/tags/$tag" --jq '.object.sha')" = "$GITHUB_SHA"
+          test "$(gh api "$api/releases/latest" --jq '.tag_name')" = "$tag"
+          gh release view v5.0.8 --repo "$GITHUB_REPOSITORY" --json url
+          jq -r '.html_url, (.assets[] | .browser_download_url)' published.json

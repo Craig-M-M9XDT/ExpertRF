@@ -1,3 +1,7 @@
+# AmpSuite 5.1 · Performance and native packages
+
+The v5.1 performance development build received a checksum-valid 76-byte reply from M9XDT’s physical 2K-FA on Windows in Operate/RX, with a 21.9 ms host status exchange and no warnings or alarms. This is one RX sample, not a sustained-throughput or TX validation. Faster TX cadence is covered by deterministic scheduling tests; physical macOS/Linux USB and other-model performance remain to be verified. Native CI runs full public tests and a packaged startup check for each release target.
+
 # AmpSuite 5.0.8 · Connection verification
 
 **v5.0.8:** standalone physical USB wake validated on M9XDT's 2K-FA, COM19 at 115200 baud, 29 December 2026; exact 76-byte status capture replayed in automated tests. Cross-model v5.0.8 patch verifies matching synthetic status for 13K, 15K, 20K, 15T and 10T; Taurus pulse remains experimental. Integrated app wake uses explicit confirmation, exclusive ownership and fresh matching status; integrated physical testing remains pending. See [REMOTE_POWER.md](REMOTE_POWER.md).
