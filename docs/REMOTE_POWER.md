@@ -1,6 +1,29 @@
-# Remote power-on investigation (v5.0)
+# Remote power-on investigation (v5.0.8)
 
-## Current behaviour
+## Validated 2K-FA direct USB wake
+
+On 29 December 2026 Craig Magee (M9XDT) confirmed a physical OFF-to-ON
+transition on his 2K-FA (COM19, 115200 baud, firmware 08-06-26-A) using
+the independent M9XDT USB Wake Test v1.0. The subsequent read-only status
+poll returned a 76-byte checksum-valid 20K / Standby / RX frame.
+The verified sequence requested DTR=1, DTR=0, RTS=1, held for one second,
+then DTR=1, RTS=0 and closed the wake handle. Verification reopened with
+DTR/RTS requested deasserted. Valid status arrived 1.68 seconds after
+the first pulse transition. Credit: Adrian Fewster (supplied script),
+Ron WB2WGH (community Python script), and Ian's
+[Expert Amp Server](https://github.com/FtlC-ian/expert-amp-server).
+
+v5.0.8 integrates the same sequence into one exclusive worker, supports
+only a previously identified direct USB 2K-FA on the unchanged selected
+port in the current session, requires operator confirmation, requests
+idle-low on normal opens, and never automatically re-pulses. It verifies
+a checksum-valid 2K-FA status before handing the same verification
+handle to normal monitoring. The standalone physical result is not a
+physical test of the integrated app. Other models/transports remain disabled.
+No official-terminal modem-line capture was made; this is verified by
+the successful community sequence and physical feedback instead.
+
+## Previous behaviour
 
 The existing software sends the documented OFF key, then ends its serial worker.
 This is expected: the amplifier's running processor may no longer supply status.
@@ -28,7 +51,7 @@ serial port with DTR and RTS requested low; do not change that default.
   command. Reports are hardware-specific; the exact waveform must be captured
   or verified on the chosen model rather than blindly copied to every device.
 
-## Acceptance criteria for a future experimental USB ON control
+## Original investigation criteria (including other models)
 
 1. Identify exact amplifier, hardware revision, physical USB interface and
    firmware; verify the COM port remains enumerated after front-panel OFF.
@@ -44,5 +67,5 @@ serial port with DTR and RTS requested low; do not change that default.
    normal connect/disconnect, power-off, manual ON and manual OFF still work.
    No remote power support for an unspecified transport or unvalidated wiring.
 
-No wake pulse has been added in v5.0. The new bounded legacy reply-recovery
-path never toggles DTR/RTS or wakes an amplifier.
+The original v5.0 had no wake pulse. The bounded legacy reply-recovery
+path still never toggles DTR/RTS or wakes an amplifier.

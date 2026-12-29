@@ -1,8 +1,10 @@
-# M9XDT AmpSuite v5.0.7
+# M9XDT AmpSuite v5.0.8
 
-**[Latest Windows x64 download and SHA-256 checksum](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/latest)** · [v5.0.7 changes](RELEASE-5.0.7.md) · [Model test results](docs/VERIFICATION.md)
+**[Latest Windows x64 download and SHA-256 checksum](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/latest)** · [v5.0.8 changes](RELEASE-5.0.8.md) · [Model test results](docs/VERIFICATION.md)
 
-AmpSuite now recognises the 76-byte `15K` status reply from the 1.5K-FA. Close SPE Term, choose **Settings → Connection → USB / serial**, select the amplifier’s COM port and connect. **Settings → Status diagnostics** shows the checksum and parser result. This fix requires no amplifier firmware change.
+**New in v5.0.8:** direct USB **Power on** for the 2K-FA: first connect to identify the amplifier, then use **Power off**. After the worker closes, select **Power on** and confirm the same direct USB connection, mains ON, front panel OFF and RF/PTT inhibited. AmpSuite sends one DTR/RTS wake pulse and reconnects after validated status. No firmware changes. Standalone testing confirmed physical wake on a 2K-FA (COM19, 115200 baud, firmware 08-06-26-A); the integrated app path is tested offline and awaits a station test. No wake is sent on ordinary Connect, startup, LAN, original 1K-FA RS-232 or other unvalidated models. Close/reopen the app and manually power up once to establish a new verified session.
+
+AmpSuite v5.0.7 recognises the 76-byte `15K` status reply from the 1.5K-FA. Close SPE Term, choose **Settings → Connection → USB / serial**, select the amplifier’s COM port and connect. **Settings → Status diagnostics** shows the checksum and parser result. This fix requires no amplifier firmware change.
 
 The Releases tab has been removed. The editor uses an internal index to recognise local packages. The Windows build includes the RF meter icon. Original 1K-FA support and offline firmware editing remain experimental.
 
@@ -46,7 +48,7 @@ The diagnostic also shows the two separate SWR fields, including raw ASCII and z
 
 For legacy connection testing, please supply the amplifier hardware series and installed firmware version alongside the report. No firmware update is needed.
 
-- **Original Expert 1K-FA:** explicitly select Original 1K-FA RS-232, 9600 baud 8N1. Both documented 35-byte binary status revisions are implemented. Power the amp on manually and use a data-only RS-232 cable with DTR (pin 4) disconnected. Confirm the correct cable against the SPE manuals. Opening a serial adapter can momentarily assert DTR; AmpSuite does not provide remote power-on.
+- **Original Expert 1K-FA:** explicitly select Original 1K-FA RS-232, 9600 baud 8N1. Both documented 35-byte binary status revisions are implemented. Power the amp on manually and use a data-only RS-232 cable with DTR (pin 4) disconnected. Confirm the correct cable against the SPE manuals. Opening a serial adapter can momentarily assert DTR; AmpSuite does not provide remote power-on for this original 1K-FA transport.
 - **Original 1K-FA experimental controls:** monitoring, input, antenna, band, power-level, display and Standby / Operate keys. Commands require fresh validated RX/home status. No automatic tuner, manual L/C, remote OFF, backlight, LCD mirror or menu controls on the legacy protocol until equivalent model-specific checks are verified on hardware. SWR is available in Standby TX only; in Operate the corresponding protocol word is gain, not ATU SWR. Standby power is exciter drive. Legacy temperature is normalized to Celsius.
 - **1.3K-FA, 1.5K-FA and 2K-FA** accept standard 75-byte status and 76-byte replies with a comma after the checksum over modern USB / serial or a compatible LAN-UNIT.
 - **1.5K-Taurus** uses the `15T` identity. The 75-byte parser has been tested in simulation.
@@ -61,7 +63,7 @@ Tests combined offline replay and simulation. No live hardware was connected. Us
 
 ## Remote power
 
-A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; AmpSuite sends no universal wake signal. See [remote power investigation](docs/REMOTE_POWER.md).
+A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; AmpSuite v5.0.8 supports an explicit wake only for the previously verified direct-USB 2K-FA in the current app session. See [remote power investigation](docs/REMOTE_POWER.md).
 
 ## Existing dashboard features
 
@@ -79,7 +81,7 @@ The portable executable is unsigned and includes Python, Tk, Pillow and pySerial
 
 ## Set up CAT or antenna assignments on a 2K-FA
 
-1. Close SPE Term and older AmpSuite windows. Extract the ZIP to a new folder and run **M9XDT-AmpSuite-v5.0.7.exe**. Click the intro to skip it.
+1. Close SPE Term and older AmpSuite windows. Extract the ZIP to a new folder and run **M9XDT-AmpSuite-v5.0.8.exe**. Click the intro to skip it.
 2. Leave the radio in receive and the amp in standby. Choose **App settings → Connection → USB / serial**, select the amp’s COM port, press **Done** and **Connect**. F10 also opens the app navigation.
 3. Check that **2K-FA**, **Standby**, **RX** and the intended **INPUT** agree with the amplifier. Check the warning and alarm fields. A reported alarm does not block ordinary menu navigation. TUNE and entering Operate remain separate checked actions.
 4. Open **Amp menu**. This reads the display without sending a setup key. Compare the screen with your amplifier before making a change. If it is missing or differs, the normal SET/navigation keys remain available in RX, including during alarms. The LCD read retries automatically. Watch the physical display before making settings changes; tick **I’m watching the amp’s own LCD** to stop menu mirror requests.

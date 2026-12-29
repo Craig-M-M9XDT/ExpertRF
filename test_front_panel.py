@@ -130,6 +130,47 @@ class PanelWorkflow(unittest.TestCase):
         self.assertIsNone(self.m.latest)
         self.assertTrue(self.m.controls["operate"].instate(["disabled"]))
 
+    def test_power_off_and_explicit_wake_reconnect(self):
+        from test_usb_wake import Port
+        m = self.m
+        self.assertTrue(m.power_on.instate(["disabled"]))
+        m.connect.invoke()
+        self.wait_for(lambda: m.latest is not None)
+        self.assertTrue(m.power_on.instate(["disabled"]))
+        with patch("live_amp.messagebox.askyesno", return_value=True):
+            m.controls["power_off"].invoke()
+        self.wait_for(lambda: not m.retired and "amp" not in m.feeds)
+        self.assertFalse(m.power_on.instate(["disabled"]))
+        self.assertIn(bytes.fromhex("55 55 55 01 0A 0A"), self.amp.keys)
+        self.assertTrue(m.controls["operate"].instate(["disabled"]))
+        wake, verify = Port(), SimulatedAmp()
+        with patch("amp_connection.open_endpoint", side_effect=[wake, verify]) as opens:
+            with patch("live_amp.messagebox.askyesno", return_value=True):
+                m.power_on.invoke()
+            self.assertTrue(m.controls["operate"].instate(["disabled"]))
+            self.wait_for(lambda: m.latest is not None and m.latest[0] == "2K-FA", timeout=5)
+            self.assertEqual(opens.call_count, 2)
+        self.assertEqual(wake.events,[("dtr",True),("dtr",False),("rts",True),("dtr",True),("rts",False),("close",)])
+        self.assertTrue(m.power_on.instate(["disabled"]))
+        self.assertEqual(verify.keys, [])
+        self.assertIn("verified", m.control_note.cget("text"))
+
+    def test_power_on_cancel_or_port_change_no_wake(self):
+        m = self.m
+        m.connect.invoke()
+        self.wait_for(lambda: m.latest is not None)
+        m.connect.invoke()
+        self.wait_for(lambda: not m.retired)
+        self.assertFalse(m.power_on.instate(["disabled"]))
+        with patch("live_amp.open_woken_endpoint") as wake:
+            with patch("live_amp.messagebox.askyesno", return_value=False):
+                m.power_on.invoke()
+            m.port.set("OTHER")
+            self.assertTrue(m.power_on.instate(["disabled"]))
+            m.power_on.invoke()
+            self.assertNotIn("amp",m.feeds)
+            wake.assert_not_called()
+
     def test_setup_and_navigation_in_real_worker(self):
         menu = self.connect_and_open()
         self.wait_for(lambda: menu.can_press() and menu.screen is not None)

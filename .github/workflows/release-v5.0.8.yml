@@ -1,0 +1,143 @@
+name: AmpSuite v5.0.8 Windows build and release
+on:
+  push:
+    branches: ['build/ampsuite-v5.0.8', 'main']
+    paths: ['.github/workflows/release-v5.0.8.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ampsuite-v5.0.8
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install pinned build dependencies
+        run: python -m pip install pyserial==3.5 pillow==13.0.0 pyinstaller==6.11.1
+      - name: Generate and verify seven icon sizes
+        run: |
+          python generate_app_icon.py
+          python -c "from PIL import Image; i=Image.open('assets/AmpSuite.ico'); assert i.ico.sizes()=={(n,n) for n in (16,24,32,48,64,128,256)}; [i.ico.getimage((n,n)).load() for n in (16,24,32,48,64,128,256)]; print(i.ico.sizes())"
+      - name: Test public source and GUI, allowing only missing private fixtures
+        shell: python
+        run: |
+          import os, sys, unittest
+          sys.path.insert(0, os.getcwd())
+          from app_version import VERSION
+          assert VERSION == "5.0.8"
+          suite = unittest.defaultTestLoader.discover(".")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          permitted = {"Local owner-supplied packages required",
+                       "Set M9XDT_COLLECTION to your local fixture folder"}
+          assert result.wasSuccessful() and result.testsRun >= 213
+          assert all(reason in permitted for _, reason in result.skipped), result.skipped
+          assert result.testsRun - len(result.skipped) >= 202
+      - name: Build Windows x64 v5.0.8
+        run: python -m PyInstaller --noconfirm --onefile --windowed --name M9XDT-AmpSuite-v5.0.8 --icon assets/AmpSuite.ico --hidden-import PIL.WebPImagePlugin --add-data "assets;assets" --add-data "firmware_index.json;." spe_firmware_editor.py
+      - name: Verify executable icon resources
+        run: |
+          python -c "import struct, pathlib, pefile; b=pathlib.Path('assets/AmpSuite.ico').read_bytes(); count=struct.unpack_from('<H',b,4)[0]; entries=[struct.unpack_from('<II',b,6+i*16+8) for i in range(count)]; expected={b[o:o+s] for s,o in entries}; p=pefile.PE('dist/M9XDT-AmpSuite-v5.0.8.exe'); icon=next(e for e in p.DIRECTORY_ENTRY_RESOURCE.entries if e.id==3); actual={p.get_data(lang.data.struct.OffsetToData,lang.data.struct.Size) for e in icon.directory.entries for lang in e.directory.entries}; assert expected.issubset(actual), 'Executable does not contain all seven custom icon images'; print('Verified',len(expected),'embedded icon images')"
+      - name: Verify UI startup and package release
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path "dist/M9XDT-AmpSuite-v5.0.8.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList "--gui-smoke-test" -PassThru
+          if (!$p.WaitForExit(120000)) { $p.Kill(); throw "UI smoke test timed out" }
+          if ($p.ExitCode -ne 0) { throw "UI smoke test exited $($p.ExitCode)" }
+          New-Item -ItemType Directory -Path out, package -Force | Out-Null
+          Copy-Item $exe package/
+          Copy-Item assets/AmpSuite.ico package/
+          Copy-Item README.md, RELEASE-5.0.8.md, LICENSE package/
+          $bin = Get-FileHash -Algorithm SHA256 $exe
+          $bin.Hash.ToLower() + "  M9XDT-AmpSuite-v5.0.8.exe" | Set-Content package/SHA256SUMS.txt -Encoding ascii
+          Compress-Archive -Path package/* -DestinationPath out/M9XDT-AmpSuite-v5.0.8-Windows-x64.zip
+          $zip = Get-FileHash -Algorithm SHA256 out/M9XDT-AmpSuite-v5.0.8-Windows-x64.zip
+          $zip.Hash.ToLower() + "  M9XDT-AmpSuite-v5.0.8-Windows-x64.zip" | Set-Content out/SHA256SUMS.txt -Encoding ascii
+      - name: Verify archive contents and both checksums
+        shell: python
+        run: |
+          from hashlib import sha256
+          from pathlib import Path
+          from zipfile import ZipFile
+          archive = Path("out/M9XDT-AmpSuite-v5.0.8-Windows-x64.zip")
+          exe = "M9XDT-AmpSuite-v5.0.8.exe"
+          sums = Path("out/SHA256SUMS.txt").read_text().split()
+          assert sums == [sha256(archive.read_bytes()).hexdigest(), archive.name]
+          with ZipFile(archive) as z:
+              assert z.testzip() is None
+              expected = {exe, "AmpSuite.ico", "README.md", "LICENSE", "RELEASE-5.0.8.md", "SHA256SUMS.txt"}
+              assert len(z.namelist()) == len(expected) and set(z.namelist()) == expected
+              assert z.read("SHA256SUMS.txt").decode().split() == [sha256(z.read(exe)).hexdigest(), exe]
+              assert z.read(exe) == (Path("dist") / exe).read_bytes()
+              assert z.read("AmpSuite.ico") == Path("assets/AmpSuite.ico").read_bytes()
+          print("Verified", sums)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AmpSuite-v5.0.8-Windows-x64
+          path: out/*
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/download-artifact@v4
+        with:
+          name: AmpSuite-v5.0.8-Windows-x64
+          path: out
+      - name: Verify the merged tree and publish v5.0.8 without replacing any release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v5.0.8
+          zip=M9XDT-AmpSuite-v5.0.8-Windows-x64.zip
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
+          test "$(gh api "$api/branches/main" --jq '.commit.sha')" = "$GITHUB_SHA"
+          test "$(gh api "$api/releases/latest" --jq '.tag_name')" = v5.0.7
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+             gh api "$api/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::Tag or release $tag already exists"
+            exit 1
+          fi
+          (cd out && sha256sum -c SHA256SUMS.txt)
+          python -m zipfile -t "out/$zip"
+          zd="sha256:$(sha256sum "out/$zip" | cut -d' ' -f1)"
+          sd="sha256:$(sha256sum out/SHA256SUMS.txt | cut -d' ' -f1)"
+          gh release create "$tag" "out/$zip" out/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --draft --latest=false --notes-file RELEASE-5.0.8.md \
+            --title 'M9XDT AmpSuite v5.0.8 — 2K-FA USB power-on'
+          id=$(gh api "$api/releases?per_page=100" | jq -er --arg tag "$tag" '.[] | select(.tag_name == $tag and .draft) | .id')
+          gh api "$api/releases/$id" > draft.json
+          jq -e --arg target "$GITHUB_SHA" --arg tag "$tag" --arg zip "$zip" --arg zd "$zd" --arg sd "$sd" '
+            .draft and (.prerelease | not) and .tag_name == $tag and .target_commitish == $target
+            and (.assets | length == 2)
+            and any(.assets[]; .name == $zip and .state == "uploaded" and .digest == $zd)
+            and any(.assets[]; .name == "SHA256SUMS.txt" and .state == "uploaded" and .digest == $sd)
+          ' draft.json
+          test "$(gh api "$api/branches/main" --jq '.commit.sha')" = "$GITHUB_SHA"
+          gh api -X PATCH "$api/releases/$id" -F draft=false -F prerelease=false -f make_latest=true > published.json
+          jq -e --arg tag "$tag" '(.draft | not) and (.prerelease | not) and .tag_name == $tag' published.json
+          test "$(gh api "$api/git/ref/tags/$tag" --jq '.object.sha')" = "$GITHUB_SHA"
+          test "$(gh api "$api/releases/latest" --jq '.tag_name')" = "$tag"
+          gh release view v5.0.7 --repo "$GITHUB_REPOSITORY" --json url
+          jq -r '.html_url, (.assets[] | .browser_download_url)' published.json
