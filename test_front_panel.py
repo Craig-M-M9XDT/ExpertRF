@@ -155,6 +155,60 @@ class PanelWorkflow(unittest.TestCase):
         self.assertEqual(verify.keys, [])
         self.assertIn("verified", m.control_note.cget("text"))
 
+    def test_15k_power_on_uses_same_model_verification(self):
+        from test_usb_wake import Port
+        m = self.m
+        self.amp.data = EXAMPLE.replace(b"20K",b"15K")
+        m.connect.invoke()
+        self.wait_for(lambda: m.latest is not None and m.latest[0] == "1.5K-FA")
+        with patch("live_amp.messagebox.askyesno", return_value=True):
+            m.controls["power_off"].invoke()
+        self.wait_for(lambda: not m.retired and "amp" not in m.feeds)
+        self.assertFalse(m.power_on.instate(["disabled"]))
+        wake, verify = Port(), SimulatedAmp()
+        verify.data = self.amp.data
+        with patch("amp_connection.open_endpoint", side_effect=[wake,verify]) as opens:
+            with patch("live_amp.messagebox.askyesno", return_value=True) as confirm:
+                m.power_on.invoke()
+            self.assertIn("1.5K-FA",confirm.call_args.args[1])
+            self.wait_for(lambda: m.latest is not None and m.latest[0] == "1.5K-FA",timeout=5)
+            self.assertEqual(opens.call_count,2)
+        self.assertTrue(m.power_on.instate(["disabled"]))
+        self.assertEqual(verify.keys, [])
+        self.assertEqual(wake.events.count(("dtr",True)),2)
+        self.assertIn("1.5K-FA status verified",m.control_note.cget("text"))
+
+    def test_taurus_experimental_and_ambiguous_id_gate(self):
+        m=self.m
+        for wire,model,eligible in ((b"15T","1.5K-Taurus",True),(b"10T","1.0K-Taurus",True),
+                                  (b"10K","1.0K-Taurus?",False)):
+            self.amp.data=EXAMPLE.replace(b"20K",wire)
+            # SimulatedAmp uses comma framing only for modern FA; Taurus
+            # has the standard 75-byte reply.
+            self.amp.write=lambda packet: self._taurus_reply(packet)
+            m.connect.invoke()
+            self.wait_for(lambda: m.latest is not None and m.latest[0]==model)
+            m.connect.invoke()
+            self.wait_for(lambda: not m.retired)
+            self.assertEqual(not m.power_on.instate(["disabled"]),eligible)
+            with patch("live_amp.open_woken_endpoint") as wake:
+                with patch("live_amp.messagebox.askyesno",return_value=False) as confirm:
+                    m.power_on.invoke()
+                    if eligible:
+                        self.assertIn("experimental",confirm.call_args.args[1])
+                    else:
+                        confirm.assert_not_called()
+                wake.assert_not_called()
+
+    def _taurus_reply(self, packet):
+        if packet==REQUEST:
+            self.amp.reply=frame(self.amp.data)
+        elif packet==LCD_REQUEST:
+            self.amp.reply=self.amp.screen
+        else:
+            self.amp.keys.append(packet)
+        return len(packet)
+
     def test_power_on_cancel_or_port_change_no_wake(self):
         m = self.m
         m.connect.invoke()

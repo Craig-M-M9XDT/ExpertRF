@@ -2,7 +2,7 @@
 
 **[Latest Windows x64 download and SHA-256 checksum](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/latest)** · [v5.0.8 changes](RELEASE-5.0.8.md) · [Model test results](docs/VERIFICATION.md)
 
-**New in v5.0.8:** direct USB **Power on** for the 2K-FA: first connect to identify the amplifier, then use **Power off**. After the worker closes, select **Power on** and confirm the same direct USB connection, mains ON, front panel OFF and RF/PTT inhibited. AmpSuite sends one DTR/RTS wake pulse and reconnects after validated status. No firmware changes. Standalone testing confirmed physical wake on a 2K-FA (COM19, 115200 baud, firmware 08-06-26-A); the integrated app path is tested offline and awaits a station test. No wake is sent on ordinary Connect, startup, LAN, original 1K-FA RS-232 or other unvalidated models. Close/reopen the app and manually power up once to establish a new verified session.
+**v5.0.8 cross-model USB patch (same release):** [download the updated Windows ZIP](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/download/v5.0.8/M9XDT-AmpSuite-v5.0.8-USB-Power-On-Windows-x64.zip). Direct **USB Power on** is available for previously identified 1.3K-FA, 1.5K-FA, 2K-FA, 1.5K-Taurus and 1.0K-Taurus (confirmed 10T only). Taurus wake is experimental; SPE documents USB remote power but the exact pulse is not yet hardware-verified. Connect once to identify the amp, switch it off (Power off where supported, otherwise physically), then select USB Power on and confirm unchanged direct USB, rear mains ON, front panel OFF and RF/PTT inhibited. The app sends one pulse and requires fresh checksum-valid status from the same model. No wake for startup, ordinary Connect, LAN, original 1K-FA RS-232 or ambiguous ID 10K. Standalone physical test: 2K-FA; community evidence: 1.3K-FA, 1.5K-FA and 2K-FA. Integrated physical verification remains pending. The original v5.0.8 ZIP remains available as rollback.
 
 AmpSuite v5.0.7 recognises the 76-byte `15K` status reply from the 1.5K-FA. Close SPE Term, choose **Settings → Connection → USB / serial**, select the amplifier’s COM port and connect. **Settings → Status diagnostics** shows the checksum and parser result. This fix requires no amplifier firmware change.
 
@@ -63,7 +63,7 @@ Tests combined offline replay and simulation. No live hardware was connected. Us
 
 ## Remote power
 
-A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; AmpSuite v5.0.8 supports an explicit wake only for the previously verified direct-USB 2K-FA in the current app session. See [remote power investigation](docs/REMOTE_POWER.md).
+A powered-down amplifier cannot supply normal telemetry. Remote ON is a different, model- and connection-specific function; The v5.0.8 cross-model patch supports explicit wake on the previously identified direct-USB modern SPE model in the current app session, with Taurus experimental. See [remote power investigation](docs/REMOTE_POWER.md).
 
 ## Existing dashboard features
 
