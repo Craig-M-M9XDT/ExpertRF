@@ -75,6 +75,8 @@ def main():
     args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
             "--onedir" if mac else "--onefile", "--name", NAME,
             "--hidden-import", "PIL.WebPImagePlugin",
+            "--hidden-import", "PIL._tkinter_finder",
+            "--hidden-import", "PIL._imagingtk",
             "--add-data", "assets"+sep+"assets",
             "--add-data", "firmware_index.json"+sep+"."]
     if win:

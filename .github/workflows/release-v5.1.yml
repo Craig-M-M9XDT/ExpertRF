@@ -2,12 +2,12 @@ name: AmpSuite v5.1 native cross-platform release
 on:
   push:
     branches: ['build/ampsuite-v5.1', 'main']
-    paths: ['.github/workflows/release-v5.1.yml']
+    paths: ['.github/workflows/release-v5.1.yml', 'package_v51.py']
 permissions:
   contents: read
 concurrency:
   group: ampsuite-v5.1-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   build:
     strategy:
