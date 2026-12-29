@@ -119,6 +119,70 @@ def open_endpoint(endpoint):
     return port
 
 
+USB_WAKE_TIMEOUT = 20.0
+
+
+def open_woken_endpoint(endpoint, stop, status_trace=None):
+    """One explicitly requested 2K-FA USB pulse, then verify and hand off.
+
+    Caller must already have identified this direct USB amplifier and
+    exclusively own the worker. Never use for ordinary connects or LAN/legacy.
+    """
+    if endpoint.transport != "USB" or stop.is_set():
+        raise ValueError("USB wake unavailable or cancelled")
+    port = open_endpoint(endpoint)
+    try:
+        # Ronald Panetta WB2WGH's Node-RED sequence; Adrian relayed it.
+        if stop.wait(.3):
+            raise ValueError("USB wake cancelled")
+        # Ian Ferrell independently demonstrates direct DTR/RTS signaling.
+        port.dtr = True
+        port.dtr = False
+        port.rts = True
+        if stop.wait(1.0):
+            raise ValueError("USB wake cancelled")
+        port.dtr = True
+        port.rts = False
+    except (OSError, ValueError):
+        # On an incomplete pulse, request safe idle before releasing the port.
+        for name in ("rts", "dtr"):
+            try:
+                setattr(port, name, False)
+            except (OSError, ValueError):
+                pass
+        raise
+    finally:
+        port.close()
+    deadline = time.monotonic() + USB_WAKE_TIMEOUT
+    verify = None
+    try:
+        # Retry only connection/status, never the wake pulse.
+        while not stop.is_set() and time.monotonic() < deadline:
+            if verify is None:
+                try:
+                    verify = open_endpoint(endpoint)
+                except OSError:
+                    if stop.wait(.3):
+                        break
+                    continue
+            try:
+                status = read_status(verify, status_trace)
+            except ValueError:
+                if stop.wait(.15):
+                    break
+                continue
+            if status[0] != "2K-FA":
+                raise ValueError("Unexpected amplifier model after USB wake")
+            if stop.is_set():
+                break
+            connected, verify = verify, None
+            return connected, status
+        raise ValueError("USB wake sent; status unconfirmed or cancelled. Check amplifier.")
+    finally:
+        if verify is not None:
+            verify.close()
+
+
 def parse_status(packet):
     # SPE Application Programmer's Guide, pp. 8-9.
     if len(packet) not in (75, 76) or not packet.startswith(HEADER) or packet[-2:] != b"\r\n":

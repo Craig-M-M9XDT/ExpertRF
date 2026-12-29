@@ -22,7 +22,7 @@ from meter_appearance import (AppearanceDialog, Wallpaper, load_appearance, FRAM
                               save_appearance)
 from amp_connection import (BACKLIGHT_KEYS, EMPTY, Endpoint, LEGACY_MODEL, UNVERIFIED_TAURUS, ALARM_LOG_MODELS, lan_address, setup_display, panel_tune_case,
                             read_lcd, tune_context, tune_block_reason, open_endpoint, read_status,
-                            perform_control, control_allowed)
+                            perform_control, control_allowed, open_woken_endpoint, USB_WAKE_TIMEOUT)
 
 POLL_INTERVAL = .2
 LEGACY_RECOVERING = "Recovering legacy status"
@@ -94,11 +94,15 @@ class TuneLight:
         self.screen_read(screen)
 
 
-def poll(stop, events, endpoint, controls, lights, status_trace=None):
+def poll(stop, events, endpoint, controls, lights, status_trace=None, wake=False):
     port = None
     try:
         if endpoint:
-            port = open_endpoint(endpoint)
+            if wake:
+                port, value = open_woken_endpoint(endpoint, stop, status_trace)
+                events.put((time.monotonic(), value, "Power on • fresh 2K-FA status verified", True))
+            else:
+                port = open_endpoint(endpoint)
             if isinstance(port, LegacyPort):
                 port.stop = stop
         due = time.monotonic()
@@ -203,6 +207,7 @@ class Monitor:
         self.feeds = {}
         self.retired = []
         self.endpoint = None
+        self.wake_endpoint = None  # Session-only evidence of a live direct USB 2K-FA.
         self.legacy_trace = None
         self.status_history = None
         self.status_view_state = None
@@ -233,6 +238,9 @@ class Monitor:
         self.connect = ttk.Button(bar, text="Connect", style="Chrome.TButton", width=0,
                                   command=self.toggle_port)
         self.connect.pack(side="right")
+        self.power_on = ttk.Button(bar, text="Power on", style="Operate.TButton", width=0,
+                                   command=self.request_power_on, state="disabled")
+        self.power_on.pack(side="right", padx=6)
         ttk.Button(bar, text="App settings", style="Chrome.TButton", width=0,
                    command=self.open_settings).pack(side="right", padx=6)
         self.menu_button = ttk.Button(bar, text="Amp menu", style="Accent.TButton", width=0,
@@ -327,7 +335,8 @@ class Monitor:
         serial_label, serial_hint = serial_field()
         self.endpoint_label = ttk.Label(fields, text=serial_label)
         self.endpoint_label.grid(row=1, column=0, sticky="w", padx=(0, 18), pady=8)
-        self.port = ttk.Combobox(fields, width=22, postcommand=self.scan)
+        self.port_selection = tk.StringVar()
+        self.port = ttk.Combobox(fields, width=22, postcommand=self.scan, textvariable=self.port_selection)
         self.port.grid(row=1, column=1, sticky="w", pady=8)
         self.address = ttk.Entry(fields, width=24)
         self.address.grid(row=1, column=1, sticky="w", pady=8)
@@ -444,6 +453,7 @@ class Monitor:
                 meter.bind("<Configure>", self.resize_dashboard, add="+")
 
         self.build_status_diagnostics()
+        self.port_selection.trace_add("write", lambda *_: self.refresh_power_on())
         self.settings_tabs.bind("<<NotebookTabChanged>>", lambda _: self.update_status_diagnostics())
         self.refresh_meters()
         panel.bind("<Destroy>", self.shutdown)
@@ -527,6 +537,7 @@ class Monitor:
                 self.connection_hint.configure(text=serial_hint)
             self.browser.grid_remove()
         self.refresh_vendor_buttons()
+        self.refresh_power_on()
 
     def open_status_diagnostics(self):
         self.open_settings(self.diagnostics_tab)
@@ -651,7 +662,30 @@ class Monitor:
             return
         webbrowser.open(f"http://{address}/")
 
-    def start_feed(self, key, endpoint=None):
+    def can_wake(self):
+        return bool(self.wake_endpoint and self.wake_endpoint.transport == "USB"
+                    and not self.retired and "amp" not in self.feeds
+                    and self.transport.get() == "USB / serial"
+                    and self.port.get().strip() == self.wake_endpoint.address)
+
+    def refresh_power_on(self):
+        self.power_on.state(["!disabled"] if self.can_wake() else ["disabled"])
+
+    def request_power_on(self):
+        if not self.can_wake():
+            return
+        endpoint = self.wake_endpoint
+        if not messagebox.askyesno("Power on 2K-FA",
+                f"Wake the previously verified 2K-FA on {endpoint.address}? Confirm this is still the amplifier's own USB port, "
+                "the rear mains switch is ON and the front panel is OFF. Disable RF drive and PTT. "
+                "One wake pulse will be sent; it is never retried automatically.",
+                parent=self.panel, default="no"):
+            return
+        if not self.can_wake() or self.wake_endpoint != endpoint:
+            return
+        self.begin_connection(endpoint, wake=True)
+
+    def start_feed(self, key, endpoint=None, wake=False):
         # At most one pending key and one LCD read.
         stop, events, commands = threading.Event(), queue.SimpleQueue(), queue.Queue(maxsize=2)
         lights = queue.SimpleQueue()
@@ -660,10 +694,10 @@ class Monitor:
             self.status_history = (StatusHistory(endpoint.label)
                                    if endpoint and endpoint.transport in ("USB", "LAN") else None)
             trace = self.status_history
-        worker = threading.Thread(target=poll, args=(stop, events, endpoint, commands, lights, trace), daemon=True)
+        worker = threading.Thread(target=poll, args=(stop, events, endpoint, commands, lights, trace, wake), daemon=True)
         self.feeds[key] = {"stop": stop, "events": events, "commands": commands,
                            "lights": lights, "stamp": time.monotonic(), "thread": worker,
-                           "established": False}
+                           "established": False, "wake": wake}
         worker.start()
 
     def stop_feed(self, key):
@@ -679,6 +713,8 @@ class Monitor:
         if self.menu is not None:
             self.menu.close()
         self.endpoint = None
+        if message.startswith("Unexpected amplifier model after USB wake"):
+            self.wake_endpoint = None
         self.pending = None
         self.backlight_result = ""
         self.transport.configure(state="readonly")
@@ -690,7 +726,12 @@ class Monitor:
         self.display(None, message)
         if message.startswith("Command outcome uncertain"):
             self.backlight_note.configure(text=message + " • reconnect to check status", foreground="#FFB84D")
-        self.control_note.configure(text="Controls disabled • reconnect to obtain fresh status.")
+        if message.startswith("Power-off acknowledged") and self.wake_endpoint is not None:
+            self.status.configure(text="Power-off acknowledged • Power on available when port closes")
+            self.control_note.configure(text="Use Power on to wake the verified USB 2K-FA.")
+        else:
+            self.control_note.configure(text="Controls disabled • reconnect to obtain fresh status.")
+        self.refresh_power_on()
 
     def toggle_port(self):
         if "amp" in self.feeds:
@@ -725,10 +766,19 @@ class Monitor:
             self.connection_error.configure(text=str(exc))
             self.open_settings(self.connection_tab)
             return
+        self.begin_connection(endpoint)
+
+    def begin_connection(self, endpoint, wake=False):
         self.connection_error.configure(text="")
         self.meter_demo.set(False)
+        if endpoint != self.wake_endpoint:
+            self.wake_endpoint = None
         self.endpoint = endpoint
-        self.start_feed("amp", endpoint)
+        self.pending = "power_on" if wake else None
+        if wake:
+            self.start_feed("amp", endpoint, wake=True)
+        else:
+            self.start_feed("amp", endpoint)
         self.connect.configure(text="Disconnect")
         self.transport.configure(state="disabled")
         self.legacy_mode.configure(state="disabled")
@@ -736,8 +786,9 @@ class Monitor:
         self.address.configure(state="disabled")
         self.browser.state(["disabled"])
         self.refresh_vendor_buttons()
-        self.display(None, "Connecting…")
-        self.control_note.configure(text="Connecting… controls disabled")
+        self.display(None, "Waking 2K-FA…" if wake else "Connecting…")
+        self.control_note.configure(text="Power-on requested • waiting for verified status" if wake else "Connecting… controls disabled")
+        self.refresh_power_on()
 
     def legacy_streaming(self):
         return bool(self.endpoint and self.endpoint.trace is not None and self.endpoint.trace.streaming)
@@ -854,10 +905,12 @@ class Monitor:
                 "Confirm the amplifier is in the appropriate manual ATU adjustment context. "
                 "This sends one front-panel key, not an automatic tune.", parent=self.panel):
                 return
-        if action == "power_off" and not messagebox.askyesno("Power off amplifier",
-                "Switch off the amplifier? The connection may close, and remote power-on is not supported.",
-                parent=self.panel):
-            return
+        if action == "power_off":
+            prompt = ("Switch off the amplifier? After the connection closes, Power on is available for this verified USB 2K-FA."
+                      if self.endpoint == self.wake_endpoint and self.wake_endpoint is not None else
+                      "Switch off the amplifier? The connection may close; use the physical power button to restart.")
+            if not messagebox.askyesno("Power off amplifier", prompt, parent=self.panel):
+                return
         # The dialog runs Tk events. Recheck the session and recent state.
         if self.pending or self.feeds.get("amp") is not session or not control_allowed(action, self.latest):
             return
@@ -1010,6 +1063,9 @@ class Monitor:
         stamp = time.monotonic() if observed_at is None else observed_at
         self.samples.add(data, meter_readings(data, self.temp_scale.get()), stamp)
         self.latest = data
+        if data is not None and self.endpoint is not None and "amp" in self.feeds:
+            self.wake_endpoint = self.endpoint if self.endpoint.transport == "USB" and data[0] == "2K-FA" else None
+        self.refresh_power_on()
         connected_label = "Connected • legacy stream (monitor only)" if self.legacy_streaming() else "Connected"
         if self.endpoint and self.endpoint.trace is not None and self.endpoint.trace.protocol_family:
             connected_label += " • " + self.endpoint.trace.protocol_family
@@ -1046,6 +1102,7 @@ class Monitor:
         if self.retired:
             self.retired = [worker for worker in self.retired if worker.is_alive()]
             self.refresh_vendor_buttons()
+            self.refresh_power_on()
         for key, feed in list(self.feeds.items()):
             result = None
             while not feed["events"].empty():
@@ -1092,7 +1149,8 @@ class Monitor:
             elif feed["stamp"] and time.monotonic()-feed["stamp"] > (
                     STARTUP_TIMEOUT if key == "amp" and self.endpoint and self.endpoint.transport == "LEGACY"
                     and not feed.get("established") else SESSION_WATCHDOG_TIMEOUT
-                    if key == "amp" and self.endpoint and self.endpoint.transport == "LEGACY" else 3):
+                    if key == "amp" and self.endpoint and self.endpoint.transport == "LEGACY" else
+                    USB_WAKE_TIMEOUT + 5 if key == "amp" and feed.get("wake") and not feed.get("established") else 3):
                 if key == "amp":
                     if self.endpoint and self.endpoint.trace is not None:
                         self.endpoint.trace.record("ERROR", "Status lost • reconnect manually")

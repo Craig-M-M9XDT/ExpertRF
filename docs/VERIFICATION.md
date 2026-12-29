@@ -1,4 +1,6 @@
-# AmpSuite 5.0.7 · Connection verification
+# AmpSuite 5.0.8 · Connection verification
+
+**v5.0.8:** standalone physical USB wake validated on M9XDT's 2K-FA, COM19 at 115200 baud, 29 December 2026; exact 76-byte status capture replayed in automated tests. Integrated app wake uses explicit confirmation, exclusive ownership and fresh matching status; integrated physical testing remains pending. See [REMOTE_POWER.md](REMOTE_POWER.md).
 
 ## Status replies
 
