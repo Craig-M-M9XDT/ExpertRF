@@ -10,6 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: github.ref == 'refs/heads/build/ampsuite-v5.1'
     strategy:
       fail-fast: false
       matrix:
@@ -18,7 +19,7 @@ jobs:
             target: Windows-x64
           - os: ubuntu-22.04
             target: Linux-x64
-          - os: macos-15
+          - os: macos-latest
             target: macOS-arm64
           - os: macos-15-intel
             target: macOS-x64
@@ -59,18 +60,37 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   publish:
-    needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Locate verified candidate run for this exact main commit
+        id: candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          id=$(gh api "$api/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100" | jq -er '
+            [.workflow_runs[] | select(.head_branch == "build/ampsuite-v5.1" and .path == ".github/workflows/release-v5.1.yml" and .status == "completed" and .conclusion == "success")]
+            | sort_by(.id) | last | .id')
+          gh api "$api/actions/runs/$id" | jq -e --arg sha "$GITHUB_SHA" '.head_sha == $sha and .head_branch == "build/ampsuite-v5.1" and .conclusion == "success"'
+          gh api "$api/actions/runs/$id/jobs?per_page=100" | jq -e '
+            [.jobs[] | select(.name | startswith("build ("))] | length == 4 and all(.[]; .conclusion == "success")'
+          gh api "$api/actions/runs/$id/artifacts?per_page=100" | jq -e '
+            [.artifacts[] | select(.expired | not) | .name] | sort == ["AmpSuite-v5.1-Linux-x64", "AmpSuite-v5.1-Windows-x64", "AmpSuite-v5.1-macOS-arm64", "AmpSuite-v5.1-macOS-x64"]'
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.candidate.outputs.run_id }}
           pattern: AmpSuite-v5.1-*
           path: out
           merge-multiple: true
