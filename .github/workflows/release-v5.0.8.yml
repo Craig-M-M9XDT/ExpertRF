@@ -1,4 +1,5 @@
 name: AmpSuite v5.0.8 Windows build and release
+# Rebuild after corrected community credit in release documentation.
 on:
   push:
     branches: ['build/ampsuite-v5.0.8', 'main']

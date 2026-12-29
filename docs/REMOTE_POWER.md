@@ -9,9 +9,11 @@ poll returned a 76-byte checksum-valid 20K / Standby / RX frame.
 The verified sequence requested DTR=1, DTR=0, RTS=1, held for one second,
 then DTR=1, RTS=0 and closed the wake handle. Verification reopened with
 DTR/RTS requested deasserted. Valid status arrived 1.68 seconds after
-the first pulse transition. Credit: Adrian Fewster (supplied script),
-Ron WB2WGH (community Python script), and Ian's
-[Expert Amp Server](https://github.com/FtlC-ian/expert-amp-server).
+the first pulse transition. Credit: Ronald Panetta (WB2WGH) originated the earlier Node-RED Python
+wake script; Adrian Fewster relayed it. Ian Ferrell's newer
+[Expert Amp Server](https://github.com/FtlC-ian/expert-amp-server) and
+Node-RED integration demonstrate direct DTR/RTS signalling without that
+Python script, as well as the amplifier-style LCD mirror.
 
 v5.0.8 integrates the same sequence into one exclusive worker, supports
 only a previously identified direct USB 2K-FA on the unchanged selected

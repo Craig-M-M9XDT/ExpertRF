@@ -132,9 +132,10 @@ def open_woken_endpoint(endpoint, stop, status_trace=None):
         raise ValueError("USB wake unavailable or cancelled")
     port = open_endpoint(endpoint)
     try:
-        # Hardware-validated sequence, Adrian Fewster/Ron WB2WGH/Ian.
+        # Ronald Panetta WB2WGH's Node-RED sequence; Adrian relayed it.
         if stop.wait(.3):
             raise ValueError("USB wake cancelled")
+        # Ian Ferrell independently demonstrates direct DTR/RTS signaling.
         port.dtr = True
         port.dtr = False
         port.rts = True
