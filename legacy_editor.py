@@ -5,6 +5,7 @@ from copy import deepcopy
 from band_order import DISPLAY_BAND_IDS
 from filter_map import mapped, path_label, report_for, inspect_frequency
 from filter_view import FilterView
+from filter_controls import selector_table, word_for
 from platform_ui import ui_font
 import json
 from zipfile import BadZipFile
@@ -56,7 +57,7 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
     headings = ("Band", "CAT lower", "CAT upper", "Operating lower", "Operating upper")
     for column, heading in enumerate(headings):
         ttk.Label(fields, text=heading).grid(row=0, column=column, sticky="w", padx=4)
-    ttk.Label(fields, text="Filter / relays").grid(row=0, column=5, sticky="w", padx=5)
+    ttk.Label(fields, text="ID / relays / word").grid(row=0, column=5, sticky="w", padx=5)
     filters = {}
     variables = {}
     widgets = {}
@@ -145,6 +146,11 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
                 detail += "  •  Off chart"
             elif result["model_id"] is not None:
                 detail += "  •  " + path_label(result["model_id"])
+        elif len(rows) == 1:
+            table = selector_table(image)
+            word = word_for(table, rows[0].filter)
+            if word:
+                detail += ("  •  Selector " if table[1] else "  •  Candidate ") + word
         reading.set(f"{cat}    •    {detail}")
 
     khz.trace_add("write", lookup)
@@ -194,6 +200,11 @@ def add_legacy_tab(notebook, *, local_only=False, initial_path=None, on_image=No
             label = " / ".join(str(i) for i in ids) or "—"
             if physical and len(ids) == 1:
                 label += "   " + path_label(ids[0])
+            elif len(ids) == 1:
+                table = selector_table(image)
+                word = word_for(table, ids[0])
+                if word:
+                    label += ("   " if table[1] else "   ? ") + word
             flagged = any(r.filter == w["stored_id"] and r.low <= w["high_khz"] and w["low_khz"] <= r.high
                           for r in subs for w in warnings)
             filters[band].configure(text=label, foreground="#FFB84D" if flagged else "#8EA8C0")

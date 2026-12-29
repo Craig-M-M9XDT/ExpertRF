@@ -1,8 +1,9 @@
-"""Offline 2K-FA schematic comparison. Never changes firmware or sends commands."""
+"""Offline PK1 circuit comparison and PK2–PK5 selector lookup. Never changes firmware or sends commands."""
 from dataclasses import dataclass
 from math import log10, pi
 
 from firmware_core import BANDS
+from filter_controls import MODELS, board_reference, selector_table, selector_info, word_for
 
 SCHEMATIC = "SPE 2K-FA SCE-PE000080 M1 Rev A, sheets 3–4 (2011)"
 
@@ -93,7 +94,10 @@ def inspect_frequency(image, khz):
         if model is not None:
             extra = round(attenuation(model, khz*order) - attenuation(model, khz), 2)
         harmonics.append(dict(order=order, khz=khz*order, extra_db=extra))
-    return dict(khz=khz, cat_ids=ids, slots=[r.slot for r in rows], stored_ids=stored,
+    table = selector_table(image)
+    words = {fid: word for fid in stored if (word := word_for(table, fid))}
+    return dict(selector=selector_info(table), selector_words=words,
+                board=board_reference(model) if model is not None else None, khz=khz, cat_ids=ids, slots=[r.slot for r in rows], stored_ids=stored,
                 reference_id=ref, model_id=model, basis=basis, harmonics=harmonics,
                 mismatch=supported and ref is not None and any(i != ref for i in stored))
 
@@ -101,14 +105,18 @@ def inspect_frequency(image, khz):
 def report_for(image):
     supported = mapped(image)
     spans = compare_ranges(image)
+    table = selector_table(image)
     groups = []
     for band in sorted({r.band for r in image.sub}, key=lambda b: image.sub_for(b)[0].low):
         rows = image.sub_for(band)
         ids = sorted({r.filter for r in rows})
         groups.append(dict(band=BANDS[band], stored_ids=ids,
+                           selector_words={fid: word for fid in ids if (word := word_for(table, fid))},
+                           board_paths=[board_reference(i) for i in ids if i in PATHS] if supported else [],
                            relays=[path_label(i) for i in ids] if supported else []))
-    return dict(schematic=SCHEMATIC if supported else None, bands=groups,
-                scope="Static operating rows only. Relay state and RF performance unverified.",
+    return dict(package_family=MODELS.get(image.profile.extension), selector=selector_info(table),
+                schematic=SCHEMATIC if supported else None, bands=groups,
+                scope="Offline comparison. PK1 ID association inferred by frequency. Control words do not identify physical contacts. Relay state and RF performance unverified.",
                 mismatch_khz_count=sum(b-a+1 for a,b,_,ref in spans if ref is not None) if supported else None,
                 exceptions=[dict(low_khz=a, high_khz=b, stored_id=i, reference_id=ref)
                             for a,b,i,ref in spans])

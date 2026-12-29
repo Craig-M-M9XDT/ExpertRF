@@ -94,6 +94,22 @@ class FilterWindowTests(unittest.TestCase):
     def tearDown(self):
         self.assertFalse(self.errors)
 
+    def test_selector_view_and_reference_index(self):
+        from filter_view import FilterView
+        view = FilterView(self.root, selector_sample(), "70000")
+        self.root.update()
+        self.assertIn("Candidate 0x0001", view.status.cget("text"))
+        self.assertEqual(len(view.selectors.selection()), 1)
+        view.khz.set("40000")
+        self.assertFalse(view.selectors.selection())
+        view.destroy()
+        view = FilterView(self.root, None, "27000")
+        view.book.select(view.index_tab)
+        self.root.update()
+        self.assertIn("Version index", view.status.cget("text"))
+        self.assertNotIn("dB", view.cards[0].cget("text"))
+        view.destroy()
+
     def test_open_from_editor(self):
         from tkinter import ttk
         from legacy_editor import add_legacy_tab
@@ -130,3 +146,58 @@ class FilterWindowTests(unittest.TestCase):
         self.assertIsNone(view.paths)
         self.assertIn("No model", view.cards[0].cget("text"))
         self.assertEqual(len(view.book.tabs()),1)
+
+
+def selector_sample(ext=".pk2", offset=4090, extra=False):
+    from firmware_core import BLOCK_SIZE, block_offset
+    from struct import pack
+    img = sample([row(26300, 29799, 8), row(49750, 54249, 9),
+                  row(65000, 74999, 9), row(4996, 5499, 10)], ext)
+    for r, b in zip(img.sub, [8, 9, 11, 10]):
+        r.band = b
+    p = img.profile
+    p.blocks, p.first_bank_blocks, p.fingerprint = 3, 1, "unknown"
+    p.active_rows = 172 if ext == ".pk5" else 155
+    payload = bytearray(2*BLOCK_SIZE)
+    values = pack("<11H", 512, 256, 128, 64, 32, 16, 8, 4, 2, 1, 0x8080)
+    payload[offset:offset+22] = values
+    if extra:
+        payload[100:122] = values
+    data = bytearray(block_offset(3))
+    for i in range(2):
+        data[block_offset(i+1):block_offset(i+1)+BLOCK_SIZE] = payload[i*BLOCK_SIZE:(i+1)*BLOCK_SIZE]
+    img.source = bytes(data)
+    return img
+
+
+class SelectorTests(unittest.TestCase):
+    def test_no_inference_from_extension_or_ambiguous_data(self):
+        from filter_controls import selector_table
+        for img in (selector_sample(offset=101), selector_sample(extra=True), sample([], ".pk3")):
+            self.assertIsNone(selector_table(img))
+        img = selector_sample()
+        img.profile.active_rows = 172
+        self.assertIsNone(selector_table(img))
+
+    def test_framed_lookup_with_no_rf_claims(self):
+        for ext in (".pk2", ".pk3", ".pk4", ".pk5"):
+            img = selector_sample(ext)
+            for k, fid, value in [(5000,10,"0x8080"), (27000,8,"0x0002"),
+                                  (52000,9,"0x0001"), (70000,9,"0x0001")]:
+                r = inspect_frequency(img, k)
+                self.assertEqual(r["selector_words"], {fid:value})
+                self.assertEqual(r["selector"]["payload_offset_hex"], "0xFFA")
+                self.assertIsNone(r["selector"]["runtime_field_offset"])
+                self.assertIsNone(r["board"])
+                self.assertIsNone(r["harmonics"][0]["extra_db"])
+            self.assertEqual(inspect_frequency(img, 30000)["selector_words"], {})
+            self.assertFalse(any(g["board_paths"] for g in report_for(img)["bands"]))
+
+    def test_board_wiring(self):
+        from filter_controls import board_reference
+        for i in range(7):
+            circuit = board_reference(i)
+            self.assertEqual(circuit["connector"], f"J1 pin {i+1}")
+            self.assertEqual(circuit["driver"], f"ISO{i+1}")
+        self.assertEqual(inspect_frequency(None, 27000)["board"]["coils"], ["L34", "L5", "L6"])
+        self.assertIsNone(board_reference(7))
