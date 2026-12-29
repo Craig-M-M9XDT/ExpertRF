@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import webbrowser
 
+from app_version import VERSION
 from firmware_core import BANDS
 from band_order import segment_key
 from analogue_meters import AnalogueMeter, meter_readings, DEMO_STATUS, rf_reading
@@ -602,7 +603,7 @@ class Monitor:
             return
         path = filedialog.asksaveasfilename(parent=self.settings,
                     title="Save raw status diagnostic report",
-                    initialfile="AmpSuite-Status.txt",
+                    initialfile=f"AmpSuite-v{VERSION}-Status.txt",
                     defaultextension=".txt", filetypes=[("Text report", "*.txt")])
         if not path:
             return
@@ -620,7 +621,7 @@ class Monitor:
             return
         path = filedialog.asksaveasfilename(parent=self.settings,
                     title="Save RS-232 diagnostic report",
-                    initialfile="AmpSuite-v5.0-Alpha-RS232.txt",
+                    initialfile=f"AmpSuite-v{VERSION}-RS232.txt",
                     defaultextension=".txt", filetypes=[("Text report", "*.txt")])
         if not path:
             return

@@ -1,3 +1,34 @@
+# AmpSuite 5.0.7 · Connection verification
+
+## Status replies
+
+The USB/serial and LAN readers send `55 55 55 01 90 90`. The modern reply has a four-byte header, 67 payload bytes, a two-byte little-endian sum and CR/LF. In the 76-byte variant a comma follows both checksum bytes. A carriage return inside the checksum is data. The original 1K-FA has a separate binary reader and uses `55 55 55 01 81 81` for an explicit status poll.
+
+| Amplifier | Identifier | Accepted status length | Evidence for this build |
+| --- | --- | --- | --- |
+| 1.3K-FA | `13K` | 75 or 76 | Three recorded 76-byte replies and simulation |
+| 1.5K-FA | `15K` | 75 or 76 | One recorded 76-byte reply, dashboard replay and simulation |
+| 2K-FA | `20K` | 75 or 76 | 152 recorded 76-byte replies including eight TX samples, plus simulation |
+| 1.5K-Taurus | `15T` | 75 | Simulation only |
+| 1.0K-Taurus | `10T` | 75 | Simulation only, existing control restrictions retained |
+| Unconfirmed identity | `10K` | 75 | Simulation only, monitor-only |
+| Original 1K-FA | `0x80`, `0xA0`, `0xA1` | 35 | Simulated RS-232, one session per revision |
+
+The table records what this build accepts. No hardware test established whether a Taurus can send a 76-byte reply. Such replies stay rejected pending a capture.
+
+## Results and limits
+
+- The reported 1.5K-FA reply failed on v5.0.6 despite a matching `0x0D3C` checksum. Replaying it through the updated Connect button and polling loop showed 1.5K-FA, Standby, RX and N / N. The report preserved the exact packet. Disconnect cleared the status and disabled Operate.
+- The public matrix checks 771 two-part splits, 783 truncated lengths and 6,264 single-bit corruptions across nine modern formats and three original 1K-FA revisions. It also checks invalid fields with recomputed checksums, unknown IDs, TX restrictions and alarm handling.
+- A separate local replay used 156 recorded status samples, including repeated readings, at all 75 split points each. All 11,700 replays preserved the expected results. A recorded 371-byte 2K-FA LCD frame also decoded at every split. The serial tests used virtual port pairs and the LAN tests used a local TCP listener. No physical device was connected.
+- Local package tests used 39 input files across PK1 through PK5 (8, 15, 8, 7 and 1 respectively). They checked byte-for-byte rebuilds and saving and reopening temporary copies. The files remain private. These tests do not demonstrate live serial compatibility.
+
+To reproduce the public checks, run `python -m unittest discover -v` on a desktop with the build dependencies installed, followed by `python spe_firmware_editor.py --gui-smoke-test`. Tests requiring private packages skip without the local fixture directories. The smoke test checks navigation, recognition metadata, startup and the packaged window icon.
+
+A physical retest should compare the model, mode, RX state and status diagnostics with the amplifier in Standby. Record the firmware revision and export a status report if parsing fails. No transmit test is required to check this connection fix.
+
+---
+
 # AmpSuite 4.8.3 · Verification
 
 ## Five-meter dashboard

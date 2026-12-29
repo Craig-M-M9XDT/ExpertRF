@@ -72,8 +72,7 @@ class PageDeck(ttk.Frame):
 
 
 NAV_LABELS = {"Firmware editor": "Firmware", "Live amplifier": "Live amplifier",
-              "How to use": "Guide", "Recovered releases": "Releases",
-              "About & Donate": "About"}
+              "How to use": "Guide", "About & Donate": "About"}
 
 
 class AppShell(ttk.Frame):

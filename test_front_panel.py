@@ -112,6 +112,24 @@ class PanelWorkflow(unittest.TestCase):
         self.assertIsNotNone(self.m.menu)
         return self.m.menu
 
+    def test_com9_15k_capture_reaches_dashboard_and_diagnostics(self):
+        from test_status_frame_matrix import CAPTURE
+        self.amp.data = CAPTURE[4:71]
+        self.m.port.set("COM9")
+        self.m.connect.invoke()
+        self.wait_for(lambda: self.m.latest and self.m.status_history.count >= 2)
+        self.assertEqual(self.m.endpoint.label, "USB / serial COM9")
+        self.assertEqual([self.m.values[i].cget("text") for i in (0, 1, 2, 15)],
+                         ["1.5K-FA", "Standby", "RX", "N / N"])
+        self.assertEqual(self.m.status_history.latest().frame, CAPTURE)
+        self.assertIn("Parser: ACCEPTED", self.m.status_history.report())
+        self.assertNotIn("Parser: REJECTED", self.m.status_history.report())
+        self.assertEqual(self.amp.keys, [])
+        self.m.connect.invoke()
+        self.wait_for(lambda: self.amp.closed)
+        self.assertIsNone(self.m.latest)
+        self.assertTrue(self.m.controls["operate"].instate(["disabled"]))
+
     def test_setup_and_navigation_in_real_worker(self):
         menu = self.connect_and_open()
         self.wait_for(lambda: menu.can_press() and menu.screen is not None)

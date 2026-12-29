@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import platform
 import threading
 import time
+from app_version import VERSION
 from legacy_wire import Parser, family, cat_report, cat_menu
 
 LEGACY_MODEL = "1K-FA"
@@ -64,7 +65,7 @@ class LegacyTrace:
             lines = self._initial + list(self._lines)
             dropped = self._dropped
         return "\n".join((
-            "M9XDT AmpSuite v5.0 — Original 1K-FA serial diagnostics",
+            f"M9XDT AmpSuite v{VERSION} — Original 1K-FA serial diagnostics",
             f"Platform: {platform.system()} {platform.release()}; Python {platform.python_version()}",
             f"Port: {self.address}; mode: {self.requested_mode}",
             "Local capture only. TX/RX are hexadecimal bytes; times UTC.",

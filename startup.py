@@ -5,6 +5,7 @@ import time
 import tkinter as tk
 from pathlib import Path
 
+from app_version import VERSION
 from firmware_core import app_root
 from platform_ui import ui_font
 
@@ -68,7 +69,7 @@ class Intro:
             c.create_text(66, h+28, text="M9XDT  AmpSuite", anchor="w",
                           fill="#e1f2fc", font=ui_font(12, semibold=True))
             if w >= 690:
-                c.create_text(w//2, h+28, text="SPE EXPERT    /    AMPSUITE 5.0.6",
+                c.create_text(w//2, h+28, text=f"SPE EXPERT    /    AMPSUITE {VERSION}",
                               fill="#91abc1", font=ui_font(9, mono=True))
             c.create_text(w-18, h+28, text="Esc   /   Skip intro", anchor="e",
                           fill="#b2cce0", font=ui_font(10))
