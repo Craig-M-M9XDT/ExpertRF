@@ -120,15 +120,17 @@ def open_endpoint(endpoint):
 
 
 USB_WAKE_TIMEOUT = 20.0
+USB_WAKE_EXPERIMENTAL_MODELS = frozenset({"1.5K-Taurus", "1.0K-Taurus"})
+USB_WAKE_MODELS = frozenset({"1.3K-FA", "1.5K-FA", "2K-FA"}) | USB_WAKE_EXPERIMENTAL_MODELS
 
 
-def open_woken_endpoint(endpoint, stop, status_trace=None):
-    """One explicitly requested 2K-FA USB pulse, then verify and hand off.
+def open_woken_endpoint(endpoint, stop, status_trace=None, *, expected_model):
+    """One explicitly requested modern SPE USB pulse, then verify and hand off.
 
     Caller must already have identified this direct USB amplifier and
     exclusively own the worker. Never use for ordinary connects or LAN/legacy.
     """
-    if endpoint.transport != "USB" or stop.is_set():
+    if endpoint.transport != "USB" or expected_model not in USB_WAKE_MODELS or stop.is_set():
         raise ValueError("USB wake unavailable or cancelled")
     port = open_endpoint(endpoint)
     try:
@@ -171,8 +173,8 @@ def open_woken_endpoint(endpoint, stop, status_trace=None):
                 if stop.wait(.15):
                     break
                 continue
-            if status[0] != "2K-FA":
-                raise ValueError("Unexpected amplifier model after USB wake")
+            if status[0] != expected_model:
+                raise ValueError(f"Unexpected amplifier model after USB wake: expected {expected_model}, received {status[0]}")
             if stop.is_set():
                 break
             connected, verify = verify, None

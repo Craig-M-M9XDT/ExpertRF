@@ -25,6 +25,19 @@ physical test of the integrated app. Other models/transports remain disabled.
 No official-terminal modem-line capture was made; this is verified by
 the successful community sequence and physical feedback instead.
 
+## v5.0.8 cross-model USB patch
+
+Ronald Panetta reports the same Python pulse for the 1.3K-FA, 1.5K-FA
+and 2K-FA: https://speexpertamps.groups.io/g/main/topic/amp_turn_on_via_api_serial/118749833.
+SPE documents USB on/off for the Taurus series:
+https://www.spetlc.com/images/download/1.5K-FA_Taurus/User.Manual.EXPERT.1.5K-TAURUS.EN-rev.1.1.pdf
+and https://www.spetlc.com/en/faq-10taurus-uk.html.
+The cross-model patch binds the pulse to the latest known model (13K,
+15K, 20K, 15T, or confirmed 10T), requires fresh matching status on
+handoff, and continues to reject unknown/ambiguous 10K and legacy/LAN
+transport. Taurus exact pulse remains experimental. No new firmware or
+power-off support is introduced.
+
 ## Previous behaviour
 
 The existing software sends the documented OFF key, then ends its serial worker.

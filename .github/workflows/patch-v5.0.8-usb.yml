@@ -1,0 +1,153 @@
+name: AmpSuite v5.0.8 cross-model USB patch
+on:
+  push:
+    branches: ['build/ampsuite-v5.0.8-usb-patch', 'main']
+    paths: ['.github/workflows/patch-v5.0.8-usb.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ampsuite-v5.0.8-usb-patch
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install pinned build dependencies
+        run: python -m pip install pyserial==3.5 pillow==13.0.0 pyinstaller==6.11.1
+      - name: Generate and verify seven icon sizes
+        run: |
+          python generate_app_icon.py
+          python -c "from PIL import Image; i=Image.open('assets/AmpSuite.ico'); assert i.ico.sizes()=={(n,n) for n in (16,24,32,48,64,128,256)}; [i.ico.getimage((n,n)).load() for n in (16,24,32,48,64,128,256)]; print(i.ico.sizes())"
+      - name: Test public source and GUI, allowing only missing private fixtures
+        shell: python
+        run: |
+          import os, sys, unittest
+          sys.path.insert(0, os.getcwd())
+          from app_version import VERSION
+          assert VERSION == "5.0.8"
+          suite = unittest.defaultTestLoader.discover(".")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          permitted = {"Local owner-supplied packages required",
+                       "Set M9XDT_COLLECTION to your local fixture folder"}
+          assert result.wasSuccessful() and result.testsRun >= 217
+          assert all(reason in permitted for _, reason in result.skipped), result.skipped
+          assert result.testsRun - len(result.skipped) >= 206
+      - name: Build Windows x64 v5.0.8
+        run: python -m PyInstaller --noconfirm --onefile --windowed --name M9XDT-AmpSuite-v5.0.8 --icon assets/AmpSuite.ico --hidden-import PIL.WebPImagePlugin --add-data "assets;assets" --add-data "firmware_index.json;." spe_firmware_editor.py
+      - name: Verify executable icon resources
+        run: |
+          python -c "import struct, pathlib, pefile; b=pathlib.Path('assets/AmpSuite.ico').read_bytes(); count=struct.unpack_from('<H',b,4)[0]; entries=[struct.unpack_from('<II',b,6+i*16+8) for i in range(count)]; expected={b[o:o+s] for s,o in entries}; p=pefile.PE('dist/M9XDT-AmpSuite-v5.0.8.exe'); icon=next(e for e in p.DIRECTORY_ENTRY_RESOURCE.entries if e.id==3); actual={p.get_data(lang.data.struct.OffsetToData,lang.data.struct.Size) for e in icon.directory.entries for lang in e.directory.entries}; assert expected.issubset(actual), 'Executable does not contain all seven custom icon images'; print('Verified',len(expected),'embedded icon images')"
+      - name: Verify UI startup and package release
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path "dist/M9XDT-AmpSuite-v5.0.8.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList "--gui-smoke-test" -PassThru
+          if (!$p.WaitForExit(120000)) { $p.Kill(); throw "UI smoke test timed out" }
+          if ($p.ExitCode -ne 0) { throw "UI smoke test exited $($p.ExitCode)" }
+          New-Item -ItemType Directory -Path out, package -Force | Out-Null
+          Copy-Item $exe package/
+          Copy-Item assets/AmpSuite.ico package/
+          Copy-Item README.md, RELEASE-5.0.8.md, LICENSE package/
+          $bin = Get-FileHash -Algorithm SHA256 $exe
+          $bin.Hash.ToLower() + "  M9XDT-AmpSuite-v5.0.8.exe" | Set-Content package/SHA256SUMS.txt -Encoding ascii
+          Compress-Archive -Path package/* -DestinationPath out/M9XDT-AmpSuite-v5.0.8-USB-Power-On-Windows-x64.zip
+          $zip = Get-FileHash -Algorithm SHA256 out/M9XDT-AmpSuite-v5.0.8-USB-Power-On-Windows-x64.zip
+          $zip.Hash.ToLower() + "  M9XDT-AmpSuite-v5.0.8-USB-Power-On-Windows-x64.zip" | Set-Content out/SHA256SUMS-USB-Power-On.txt -Encoding ascii
+      - name: Verify archive contents and both checksums
+        shell: python
+        run: |
+          from hashlib import sha256
+          from pathlib import Path
+          from zipfile import ZipFile
+          archive = Path("out/M9XDT-AmpSuite-v5.0.8-USB-Power-On-Windows-x64.zip")
+          exe = "M9XDT-AmpSuite-v5.0.8.exe"
+          sums = Path("out/SHA256SUMS-USB-Power-On.txt").read_text().split()
+          assert sums == [sha256(archive.read_bytes()).hexdigest(), archive.name]
+          with ZipFile(archive) as z:
+              assert z.testzip() is None
+              expected = {exe, "AmpSuite.ico", "README.md", "LICENSE", "RELEASE-5.0.8.md", "SHA256SUMS.txt"}
+              assert len(z.namelist()) == len(expected) and set(z.namelist()) == expected
+              assert z.read("SHA256SUMS.txt").decode().split() == [sha256(z.read(exe)).hexdigest(), exe]
+              assert z.read(exe) == (Path("dist") / exe).read_bytes()
+              assert z.read("AmpSuite.ico") == Path("assets/AmpSuite.ico").read_bytes()
+          print("Verified", sums)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AmpSuite-v5.0.8-USB-Power-On-Windows-x64
+          path: out/*
+          if-no-files-found: error
+  patch-existing-release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/download-artifact@v4
+        with:
+          name: AmpSuite-v5.0.8-USB-Power-On-Windows-x64
+          path: out
+      - name: Upload and verify new assets on the existing v5.0.8 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v5.0.8
+          zip=M9XDT-AmpSuite-v5.0.8-USB-Power-On-Windows-x64.zip
+          sum=SHA256SUMS-USB-Power-On.txt
+          api="repos/$GITHUB_REPOSITORY"
+          original=0886001403f9a125ed1a19da6ccd57369db2b673
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse HEAD^2^{tree})"
+          test "$(gh api "$api/branches/main" --jq '.commit.sha')" = "$GITHUB_SHA"
+          test "$(gh api "$api/releases/latest" --jq '.tag_name')" = "$tag"
+          test "$(gh api "$api/git/ref/tags/$tag" --jq '.object.sha')" = "$original"
+          gh api "$api/releases/tags/$tag" > existing.json
+          jq -e --arg zip "$zip" --arg sum "$sum" '
+            (.draft | not) and (.prerelease | not)
+            and any(.assets[]; .name == "M9XDT-AmpSuite-v5.0.8-Windows-x64.zip" and .digest == "sha256:44f40c43ff48d7793492b01b7ce4d273e569461b7fc8088a2ad3d6e008ad5375")
+            and any(.assets[]; .name == "SHA256SUMS.txt" and .digest == "sha256:886f95a811965c7ccf759db0477aebdffb564c20bd5bb9dbf3add0c821b94c11")
+            and (any(.assets[]; .name == $zip or .name == $sum) | not)
+          ' existing.json
+          id=$(jq -er '.id' existing.json)
+          (cd out && sha256sum -c "$sum")
+          python -m zipfile -t "out/$zip"
+          zd="sha256:$(sha256sum "out/$zip" | cut -d' ' -f1)"
+          sd="sha256:$(sha256sum "out/$sum" | cut -d' ' -f1)"
+          gh release upload "$tag" "out/$zip" "out/$sum" --repo "$GITHUB_REPOSITORY"
+          gh api "$api/releases/$id" > uploaded.json
+          jq -e --arg zip "$zip" --arg sum "$sum" --arg zd "$zd" --arg sd "$sd" '
+            .tag_name == "v5.0.8" and (.draft | not) and (.prerelease | not)
+            and any(.assets[]; .name == $zip and .state == "uploaded" and .digest == $zd)
+            and any(.assets[]; .name == $sum and .state == "uploaded" and .digest == $sd)
+            and any(.assets[]; .name == "M9XDT-AmpSuite-v5.0.8-Windows-x64.zip" and .digest == "sha256:44f40c43ff48d7793492b01b7ce4d273e569461b7fc8088a2ad3d6e008ad5375")
+            and any(.assets[]; .name == "SHA256SUMS.txt" and .digest == "sha256:886f95a811965c7ccf759db0477aebdffb564c20bd5bb9dbf3add0c821b94c11")
+          ' uploaded.json
+          test "$(gh api "$api/branches/main" --jq '.commit.sha')" = "$GITHUB_SHA"
+          cp RELEASE-5.0.8.md patch-notes.md
+          printf '\nCross-model patch source: https://github.com/%s/commit/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> patch-notes.md
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title 'M9XDT AmpSuite v5.0.8 — SPE USB Power On' --notes-file patch-notes.md
+          gh api "$api/releases/$id" > verified.json
+          jq -e --arg sha "$GITHUB_SHA" --arg zip "$zip" --arg sum "$sum" --arg zd "$zd" --arg sd "$sd" '
+            .tag_name == "v5.0.8" and (.draft | not) and (.body | contains($sha))
+            and any(.assets[]; .name == $zip and .state == "uploaded" and .digest == $zd)
+            and any(.assets[]; .name == $sum and .state == "uploaded" and .digest == $sd)
+          ' verified.json
+          test "$(gh api "$api/git/ref/tags/$tag" --jq '.object.sha')" = "$original"
+          test "$(gh api "$api/releases/latest" --jq '.id')" = "$id"
+          jq -r '.html_url, (.assets[] | .browser_download_url)' verified.json
