@@ -17,7 +17,9 @@ tag or any release assets.
 - Capture host-side status round-trip elapsed milliseconds in existing
   diagnostics. This is not a measurement of internal amplifier processing time.
 - Test the native Tk UI under Windows, macOS and Linux CI (Xvfb on Linux);
-  unexpected GUI skips fail CI. No releases, installers or tags are published.
+  unexpected GUI skips fail CI. Windows CI also produces a portable test
+  executable as an expiring Actions artifact, after a packaged startup check.
+  No releases, installers or tags are published.
 
 ## Validation
 

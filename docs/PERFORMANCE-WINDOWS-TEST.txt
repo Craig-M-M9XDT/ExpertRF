@@ -1,0 +1,40 @@
+M9XDT AmpSuite Performance Test 1 - Windows x64
+DEVELOPMENT TEST ONLY / Based on v5.0.8 USB Power On
+
+Extract the entire download to a separate folder and launch:
+  M9XDT-AmpSuite-Performance-Test-1.exe
+No Python installation is required. The window still says v5.0.8:
+the version number has not been changed for this development build.
+Existing AmpSuite appearance preferences may be shared.
+
+Before testing, close the stable AmpSuite, SPE Term, Node-RED, and
+other software using the amplifier COM port. Do not run two clients on
+the same port. Disconnect or disable RF drive/PTT for initial checks.
+Use the known amplifier USB port (COM19 on Craig's 2K-FA) via Settings.
+This is not a firmware update. No flashing is required.
+
+1. Connect in standby/RX and watch status, meters, temperature and
+   warnings for approximately 60 seconds.
+2. Navigate the amplifier menu while connected and check that telemetry
+   remains current. Do not change settings merely for this test.
+3. Resize the window and switch meter layouts. Compare smoothness with
+   the stable build.
+4. While connected, open Settings > Status diagnostics > Export status
+   report. Save a report before disconnecting. It includes the latest
+   600 status responses/attempts and host-side exchange time.
+5. Only during normal permitted station operation, with a suitable
+   load/antenna and within the equipment ratings, observe TX meter
+   responsiveness. Do not perform a prolonged transmission just for
+   this test. Export a second status report after the observation.
+6. Tell Craig the amplifier model/firmware, Windows version, connection
+   type, any display lag, failures, and (optionally) Task Manager CPU
+   usage at RX. Review diagnostic reports before sharing them.
+
+The expected 8 Hz target applies only to responsive supported direct-USB
+TX links. RX and slower/legacy/LAN links keep the established rate.
+Actual performance and USB wake behaviour on hardware are not yet
+validated for this development build.
+
+SHA256SUMS.txt contains the executable checksum.
+BUILD-INFO.txt identifies the exact GitHub source commit.
+No installer, main branch or published release has been changed.
