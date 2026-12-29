@@ -67,6 +67,7 @@ class StatusCapture:
     frame: bytes
     status: tuple | None
     error: str = ""
+    elapsed_ms: float | None = None
 
     @property
     def checksum(self):
@@ -83,6 +84,8 @@ class StatusCapture:
             f"Received bytes: {len(data)}",
             f"Parser: {'ACCEPTED' if self.status is not None else 'REJECTED'}",
         ]
+        if self.elapsed_ms is not None:
+            lines.append(f"Host status exchange: {self.elapsed_ms:.1f} ms")
         if self.checksum is not None:
             wire, calc = self.checksum
             lines.append(f"Checksum: received 0x{wire:04X}, calculated 0x{calc:04X} — "
@@ -131,11 +134,11 @@ class StatusHistory:
         self.lock = threading.Lock()
         self.count = 0
 
-    def record(self, frame, status=None, error=""):
+    def record(self, frame, status=None, error="", *, elapsed_ms=None):
         with self.lock:
             self.count += 1
             self.entries.append(StatusCapture(self.count, datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-                                              time.monotonic(), bytes(frame), status, str(error)))
+                                              time.monotonic(), bytes(frame), status, str(error), elapsed_ms))
 
     def snapshot(self):
         with self.lock:

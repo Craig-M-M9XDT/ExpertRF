@@ -286,6 +286,7 @@ def read_lcd(port):
 def read_status(port, trace=None):
     if isinstance(port, LegacyPort):
         return port.status()
+    started = time.perf_counter()
     data = bytearray()
     packet = None
     try:
@@ -306,14 +307,15 @@ def read_status(port, trace=None):
                     packet = bytes(candidate[:length])
                     result = parse_status(packet)
                     if trace is not None:
-                        trace.record(packet, result)
+                        trace.record(packet, result, elapsed_ms=(time.perf_counter()-started)*1000)
                     return result
             if len(data) > 304:
                 data = data[-76:]
         raise ValueError("No valid complete status reply")
     except (OSError, ValueError) as exc:
         if trace is not None:
-            trace.record(packet if packet is not None else bytes(data), error=str(exc))
+            trace.record(packet if packet is not None else bytes(data), error=str(exc),
+                         elapsed_ms=(time.perf_counter()-started)*1000)
         raise
 
 

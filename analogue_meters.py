@@ -151,7 +151,9 @@ class AnalogueMeter(tk.Canvas):
         self.image_strength = 0
         self.photo = None
         self.photo_key = None
-        self.bind("<Configure>", self.redraw)
+        self.resize_job = None
+        self.bind("<Configure>", self.queue_redraw)
+        self.bind("<Destroy>", self.cancel_redraw, add="+")
 
     @staticmethod
     def _fraction(reading):
@@ -388,8 +390,23 @@ class AnalogueMeter(tk.Canvas):
                 self.coords(self.peak_line, *self._point(peak,.8), *self._point(peak,1.03))
                 self.peak_position = peak
 
+    def queue_redraw(self, event=None):
+        """Coalesce expensive Pillow face renders during window resizing."""
+        if self.resize_job is None:
+            self.resize_job = self.after(40, self._flush_redraw)
+
+    def _flush_redraw(self):
+        self.resize_job = None
+        self.redraw()
+
+    def cancel_redraw(self, event=None):
+        if self.resize_job is not None:
+            self.after_cancel(self.resize_job)
+            self.resize_job = None
+
     def redraw(self, event=None):
         """Rebuild the face only on layout, scale or availability changes."""
+        self.cancel_redraw()
         self.delete("all")
         w = self.winfo_width() if self.winfo_width() > 10 else 270
         h = self.winfo_height() if self.winfo_height() > 10 else (85 if self.compact else 170)

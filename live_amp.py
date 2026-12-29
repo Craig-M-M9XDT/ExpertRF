@@ -12,8 +12,9 @@ from app_version import VERSION
 from firmware_core import BANDS
 from band_order import segment_key
 from analogue_meters import AnalogueMeter, meter_readings, DEMO_STATUS, rf_reading
-from platform_ui import serial_field
+from platform_ui import serial_field, ui_font
 from meter_samples import MeterSamples
+from display_updates import DisplayUpdates
 from status_diagnostics import StatusHistory, meanings
 from amp_menu import AmpMenu
 from legacy_protocol import (LegacyPort, LegacyTrace, LegacyReplyError, LEGACY_MODES,
@@ -25,6 +26,21 @@ from amp_connection import (BACKLIGHT_KEYS, EMPTY, Endpoint, LEGACY_MODEL, UNVER
                             perform_control, control_allowed, open_woken_endpoint, USB_WAKE_TIMEOUT, USB_WAKE_MODELS, USB_WAKE_EXPERIMENTAL_MODELS)
 
 POLL_INTERVAL = .2
+TX_POLL_INTERVAL = .125
+FAST_USB_MODELS = frozenset({"1.3K-FA", "1.5K-FA", "2K-FA"})
+
+
+def telemetry_interval(endpoint, status, elapsed):
+    """Experimental bounded fast TX sampling on responsive direct USB only.
+
+    Keep the established rate for RX, LAN, original 1K-FA, Taurus, errors and
+    slow links. All samples must still pass the existing full status parser.
+    """
+    if (endpoint.transport == "USB" and status and status[0] in FAST_USB_MODELS
+            and status[2] == "TX" and status[-1] == "N / N" and elapsed <= .075):
+        return TX_POLL_INTERVAL
+    return POLL_INTERVAL
+
 LEGACY_RECOVERING = "Recovering legacy status"
 
 
@@ -116,17 +132,24 @@ def poll(stop, events, endpoint, controls, lights, status_trace=None, wake_model
                     command = None
                 if stop.is_set():
                     return
+                if command and command[0] == "lcd":
+                    _, argument, cancelled, expected, physical = command
+                    if not cancelled.is_set():
+                        try:
+                            screen = read_lcd(port)
+                        except ValueError:
+                            screen = None  # Status-only devices still work.
+                        lamp.screen_read(screen)
+                        argument.put((time.monotonic(), screen))
+                    # Menu traffic may be continuous on a slow link. Never
+                    # let consecutive LCD reads starve the scheduled status.
+                    if stop.is_set():
+                        return
+                    if time.monotonic() < due:
+                        continue
+                    command = None
                 if command:
                     action, argument, cancelled, expected, physical = command
-                    if action == "lcd":
-                        if not cancelled.is_set():
-                            try:
-                                screen = read_lcd(port)
-                            except ValueError:
-                                screen = None  # Status-only devices still work.
-                            lamp.screen_read(screen)
-                            argument.put((time.monotonic(), screen))
-                        continue
                     try:
                         value, note = perform_control(port, action, stop, argument,
                                                       cancelled=cancelled, model=expected[0],
@@ -164,8 +187,12 @@ def poll(stop, events, endpoint, controls, lights, status_trace=None, wake_model
                     except LegacyReplyError as exc:
                         value = recover_legacy_status(port, stop, events, exc)
                     events.put((time.monotonic(), value, "", False))
-                    due = max(started + POLL_INTERVAL, time.monotonic() + .02)
-                if not stop.is_set():
+                    finished = time.monotonic()
+                    due = max(started + telemetry_interval(endpoint, value, finished-started),
+                              finished + .02)
+                # A queued operator/menu request takes precedence over the
+                # opportunistic LCD lamp poll. The same worker owns every read.
+                if not stop.is_set() and controls.empty():
                     lamp.observe(port, value)
             else:
                 try:
@@ -218,6 +245,7 @@ class Monitor:
         self.tune_lit = False
         self.menu = None
         self.controls = {}
+        self.ui_updates = DisplayUpdates()
         self.samples = MeterSamples()
         self.animation = None
         self.motion_context = None
@@ -551,7 +579,7 @@ class Monitor:
                   style="Small.TLabel").pack(fill="x", pady=(0, 8))
         pane = ttk.Frame(body)
         pane.pack(fill="both", expand=True)
-        self.status_capture_text = tk.Text(pane, wrap="word", font=("Consolas", 10),
+        self.status_capture_text = tk.Text(pane, wrap="word", font=ui_font(10, mono=True),
                                            padx=8, pady=8, height=12, state="disabled",
                                            bg="#081722", fg="#A7EAF3", borderwidth=0)
         scroll = ttk.Scrollbar(pane, orient="vertical", command=self.status_capture_text.yview)
@@ -671,7 +699,7 @@ class Monitor:
                     and self.port.get().strip() == self.wake_endpoint.address)
 
     def refresh_power_on(self):
-        self.power_on.state(["!disabled"] if self.can_wake() else ["disabled"])
+        self.ui_updates.enabled(self.power_on, self.can_wake())
 
     def request_power_on(self):
         if not self.can_wake():
@@ -730,7 +758,7 @@ class Monitor:
         self.refresh_vendor_buttons()
         self.display(None, message)
         if message.startswith("Command outcome uncertain"):
-            self.backlight_note.configure(text=message + " • reconnect to check status", foreground="#FFB84D")
+            self.ui_updates.configure(self.backlight_note, text=message + " • reconnect to check status", foreground="#FFB84D")
         if message.startswith("Power-off acknowledged") and self.wake_endpoint is not None:
             self.status.configure(text="Power-off acknowledged • Power on available when port closes")
             self.control_note.configure(text=f"Use USB Power on to wake the previously identified {self.wake_model}.")
@@ -813,10 +841,10 @@ class Monitor:
                 hint = "TUNE • " + reason
             else:
                 hint = "TUNE ready"
-        self.tune_hint.configure(text=hint, foreground="#4DD87A" if hint == "TUNE ready" else "#FFB84D")
+        self.ui_updates.configure(self.tune_hint, text=hint, foreground="#4DD87A" if hint == "TUNE ready" else "#FFB84D")
         restricted = bool(self.latest and self.latest[0] in (LEGACY_MODEL, "1.0K-Taurus", UNVERIFIED_TAURUS))
-        self.menu_button.state(["!disabled"] if ready and self.latest[0] in ALARM_LOG_MODELS else ["disabled"])
-        self.backlight_menu.state(["!disabled"] if ready and not restricted and self.latest[2] == "RX" else ["disabled"])
+        self.ui_updates.enabled(self.menu_button, ready and self.latest[0] in ALARM_LOG_MODELS)
+        self.ui_updates.enabled(self.backlight_menu, ready and not restricted and self.latest[2] == "RX")
         if not self.latest or "amp" not in self.feeds:
             light = "Connect in RX to control the amplifier LCD."
         elif restricted:
@@ -831,16 +859,16 @@ class Monitor:
             light = self.backlight_result or "Ready to control the amplifier LCD."
             if self.latest[0] == "2K-FA":
                 light += "  Brightness and contrast • Amp menu → SET → DISPLAY"
-        self.backlight_note.configure(text=light, foreground="#FFB84D" if "unconfirmed" in light else "#A7EAF3")
+        self.ui_updates.configure(self.backlight_note, text=light, foreground="#FFB84D" if "unconfirmed" in light else "#A7EAF3")
         for action, button in self.controls.items():
             if action == "tune":
-                button.configure(text="TUNE • ON" if self.tune_lit else "TUNE")
+                self.ui_updates.configure(button, text="TUNE • ON" if self.tune_lit else "TUNE")
                 # One click requests one physical key; the worker rechecks state.
                 enabled = ready and not self.auto_tune_reason()
             else:
                 enabled = (ready and (self.menu is None or action in MENU_INDEPENDENT)
                            and control_allowed(action, self.latest))
-            button.state(["!disabled"] if enabled else ["disabled"])
+            self.ui_updates.enabled(button, enabled)
 
     def auto_tune_reason(self):
         reason = tune_block_reason(self.latest)
@@ -947,7 +975,7 @@ class Monitor:
     def redraw_wallpaper(self, *_):
         if self.wallpaper.source is not None:
             for meter in self.meters:
-                meter.redraw()
+                meter.queue_redraw()
 
     def change_meter_layout(self, *_):
         self.appearance.layout = self.meter_layout.get()
@@ -995,14 +1023,13 @@ class Monitor:
         delay = max(1, int((self.next_frame-time.perf_counter()) * 1000))
         self.animation = self.panel.after(delay, self.animate)
 
-    def refresh_meters(self, *_):
+    def refresh_meters(self, *_, readings=None):
         now = time.monotonic()
         connected = "amp" in self.feeds or self.endpoint is not None
         if connected or self.latest:
-            self.meter_demo.set(False)
-            self.demo_button.state(["disabled"])
-        else:
-            self.demo_button.state(["!disabled"])
+            if self.meter_demo.get():
+                self.meter_demo.set(False)
+        self.ui_updates.enabled(self.demo_button, not (connected or self.latest))
         demo = self.meter_demo.get() and not connected and self.latest is None
         source = self.latest
         if demo:
@@ -1025,15 +1052,15 @@ class Monitor:
             color = "#FF4D4D" if source[2] == "TX" else "#4DD87A"
         else:
             caption, color = ("WAITING FOR STATUS" if connected else "AMPLIFIER OFFLINE"), "#8EA8C0"
-        self.meter_status.configure(text=caption, foreground=color)
-        readings = list(meter_readings(source, self.temp_scale.get()))
+        self.ui_updates.configure(self.meter_status, text=caption, foreground=color)
+        readings = list(meter_readings(source, self.temp_scale.get()) if demo or readings is None else readings)
         if demo:
             avg, peak = 675.0, 1080.0
             peaks = [1.08, 1.48, 51, 35, 1.88, 48]
         else:
             avg, peak = self.samples.values(now)
             peaks = self.samples.peaks(now)
-        self.stats_label.configure(text=(f"AVG {avg:,.0f} W  •  Sample peak {peak:,.0f} W"
+        self.ui_updates.configure(self.stats_label, text=(f"AVG {avg:,.0f} W  •  Sample peak {peak:,.0f} W"
                                          if avg is not None and peak is not None else "AVG —   •   Sample peak —"))
         mode = self.rf_mode.get()
         if source and source[2]=="TX" and mode!="Instant":
@@ -1067,7 +1094,8 @@ class Monitor:
 
     def display(self, data, error, observed_at=None):
         stamp = time.monotonic() if observed_at is None else observed_at
-        self.samples.add(data, meter_readings(data, self.temp_scale.get()), stamp)
+        readings = meter_readings(data, self.temp_scale.get())
+        self.samples.add(data, readings, stamp)
         self.latest = data
         if data is not None and self.endpoint is not None and "amp" in self.feeds:
             eligible = self.endpoint.transport == "USB" and data[0] in USB_WAKE_MODELS
@@ -1079,11 +1107,11 @@ class Monitor:
             connected_label += " • " + self.endpoint.trace.protocol_family
         self.status.configure(text=error or (connected_label if self.endpoint else "Offline"))
         self.refresh_controls()
-        self.refresh_meters()
+        self.refresh_meters(readings=readings)
         legacy = bool(data and data[0] == LEGACY_MODEL)
-        self.readout_titles[4].configure(text="DRIVE W" if legacy and data[1]=="Standby" else "OUT W")
-        self.readout_titles[10].configure(text="SWR (STBY)" if legacy else "ATU SWR")
-        self.readout_titles[14].configure(text="TEMP °C" if legacy else "TEMP")
+        self.ui_updates.configure(self.readout_titles[4], text="DRIVE W" if legacy and data[1]=="Standby" else "OUT W")
+        self.ui_updates.configure(self.readout_titles[10], text="SWR (STBY)" if legacy else "ATU SWR")
+        self.ui_updates.configure(self.readout_titles[14], text="TEMP °C" if legacy else "TEMP")
         for i, label in self.values.items():
             val = data[i] if data else EMPTY
             if i == 10 and data:
@@ -1099,11 +1127,11 @@ class Monitor:
                 color = "#FF4D4D" if val == "TX" else "#4DD87A"
             if i == 15 and data and val != "N / N":
                 color = "#FFB84D"
-            label.configure(text=val, foreground=color)
+            self.ui_updates.configure(label, text=val, foreground=color)
         w, wd, a, ad = meanings(data)
-        self.warning_description.configure(text=f"Warning: {wd} ({w})" if data else "Warning: —",
+        self.ui_updates.configure(self.warning_description, text=f"Warning: {wd} ({w})" if data else "Warning: —",
                                            foreground="#FFB84D" if data and w != "N" else "#A7EAF3")
-        self.alarm_description.configure(text=f"Alarm: {ad} ({a})" if data else "Alarm: —",
+        self.ui_updates.configure(self.alarm_description, text=f"Alarm: {ad} ({a})" if data else "Alarm: —",
                                          foreground="#FF4D4D" if data and a != "N" else "#A7EAF3")
 
     def tick(self):
