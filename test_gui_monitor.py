@@ -288,8 +288,14 @@ class GuiTests(unittest.TestCase):
         from urllib.request import urlopen
         m=self.monitor
         self.root.geometry("960x700")
+        self.notebook.select(m.panel)
         self.root.deiconify()
-        self.root.update_idletasks()
+        deadline=time.monotonic()+2
+        while time.monotonic()<deadline:
+            self.root.update()
+            if m.remote_button.winfo_viewable():
+                break
+            time.sleep(.02)
         self.assertTrue(m.remote_button.winfo_viewable())
         self.assertGreater(m.remote_button.winfo_width(),50)
         self.assertEqual(m.remote_button.cget("text"),"Remote…")

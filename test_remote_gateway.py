@@ -115,7 +115,11 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(self.send("A","power")[0],409)
         self.assertFalse(self.bench.ports["A"].keys)
         self.change(lambda:setattr(self.bench,"case","TX sample"))
-        self.wait(lambda:(self.hub.read() or {}).get("amplifiers",{}).get("A",{}).get("watts")=="1850")
+        def both_tx():
+            amps=(self.hub.read() or {}).get("amplifiers",{})
+            return ((amps.get("A") or {}).get("watts")=="1850"
+                    and (amps.get("B") or {}).get("watts")=="1820")
+        self.wait(both_tx)
         self.assertEqual(self.state()["amplifiers"]["B"]["watts"],"1820")
 
     def test_control_confirmed_and_replay_rejected(self):
