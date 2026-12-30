@@ -10,7 +10,7 @@ from remote_digest import DigestAccount,DigestLogin,REALM,digest
 from remote_gateway import Gateway
 
 USER="radio"
-PASSWORD="Test-only-passphrase"
+PASSWORD="Test1234"
 
 def proof(challenge, *, password=PASSWORD, uri="/", nc="00000001"):
     nonce=re.search(r'nonce="([^"]+)"',challenge)[1]
@@ -19,6 +19,29 @@ def proof(challenge, *, password=PASSWORD, uri="/", nc="00000001"):
     return f'Digest username="{USER}", realm="{REALM}", algorithm=SHA-256, nonce="{nonce}", uri="{uri}", qop=auth, nc={nc}, cnonce="{cnonce}", response="{response}"'
 
 class DigestTests(unittest.TestCase):
+    def test_simple_passwords_and_length_boundaries(self):
+        for password in ("1234","1234567890","Abcd","abcdefghij","a1b2","a1b2c3d4e5","A!7?"):
+            with self.subTest(password=password):
+                login=DigestLogin(DigestAccount.create(USER,password))
+                token=login.signin("a",proof(login.challenge("a"),password=password),"GET","/")
+                self.assertTrue(login.authorized("a",token))
+                login.close()
+        for password in ("","123","12345678901","ab\nc","abéc"):
+            with self.subTest(password=password):
+                with self.assertRaises(ValueError):
+                    DigestAccount.create(USER,password)
+
+    def test_existing_long_password_verifier_remains_compatible(self):
+        password="Test-only-passphrase"
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"account.json"
+            p.write_text(json.dumps({"mode":"digest-sha256","username":USER,
+                      "ha1":digest(f"{USER}:{REALM}:{password}")}))
+            login=DigestLogin(load_account(p))
+            token=login.signin("a",proof(login.challenge("a"),password=password),"GET","/")
+            self.assertTrue(login.authorized("a",token))
+            login.close()
+
     def test_store_and_no_password(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/"account.json"; a=DigestAccount.create(USER,PASSWORD)

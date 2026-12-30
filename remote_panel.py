@@ -115,7 +115,7 @@ class RemotePanel:
         except (ValueError,OSError):
             account=None
         choice=messagebox.askyesnocancel("Browser login",
-            "Yes: set or replace a local username/password (no PEM files).\n"
+            "Yes: set or replace a local username/password (no PEM files).\nShort passwords are easy to guess; use a trusted LAN or encrypted VPN only.\n"
             "No: remove browser account and return to temporary token mode.\n"
             "Cancel: leave unchanged. Marcus's separate raw SPE connection is unaffected.",
             parent=self.window,default="cancel")
@@ -133,7 +133,7 @@ class RemotePanel:
             username=simpledialog.askstring("Local account","Username",initialvalue=account.username if account else "",parent=self.window)
             if username is None:
                 return
-            password=simpledialog.askstring("Local account","Password (12–128 printable ASCII characters)",show="*",parent=self.window)
+            password=simpledialog.askstring("Local account","Password (4–10 characters; letters, numbers or both)",show="*",parent=self.window)
             if password is None:
                 return
             confirm=simpledialog.askstring("Local account","Confirm password",show="*",parent=self.window)

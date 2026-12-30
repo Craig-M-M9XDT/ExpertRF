@@ -43,8 +43,8 @@ def enroll(directory,role,port):
 
 def configure_login(directory):
     username=input("Local username: ").strip()
-    password=getpass.getpass("Local passphrase (12–128 printable ASCII characters): ")
-    if password!=getpass.getpass("Confirm passphrase: "):
+    password=getpass.getpass("Local password (4–10 characters; letters, numbers or both): ")
+    if password!=getpass.getpass("Confirm password: "):
         raise ValueError("Passphrases do not match")
     account=DigestAccount.create(username,password)
     save_account(account,directory/"remote-login.json")

@@ -1,4 +1,4 @@
-# AmpSuite Remote — Test 5 development preview
+# AmpSuite Remote — Test 6 development preview
 
 Based on AmpSuite v5.1.1 and the dual-amplifier development branch
 `849ef99e8e07e545104e72a2ffad39df8f8da5e3`. No release or main changes.
@@ -68,7 +68,11 @@ Single-amplifier auto start and auto reconnect are optional persisted settings. 
 ### Username/password login (no PEM files)
 
 Stop the remote server, choose **Configure browser login**, and set a
-local username and unique 12–128 printable ASCII character password.
+local username and a unique 4–10 character password. Letters only,
+numbers only, mixed letters/numbers, and common symbols are accepted.
+Short passwords are easy to guess (including from a captured digest);
+use a trusted LAN or encrypted VPN only, not an internet-facing listener.
+Previously saved longer passwords still work until replaced.
 There are no certificate/key prompts. If you previously set up Test 4's
 HTTPS login, replace the account with your chosen password. The old
 HTTPS account still works as configured until you replace it.
