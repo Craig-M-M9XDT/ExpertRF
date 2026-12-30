@@ -185,7 +185,7 @@ def open_woken_endpoint(endpoint, stop, status_trace=None, *, expected_model):
             verify.close()
 
 
-def parse_status(packet):
+def parse_status(packet, *, extended=False):
     # SPE Application Programmer's Guide, pp. 8-9.
     if len(packet) not in (75, 76) or not packet.startswith(HEADER) or packet[-2:] != b"\r\n":
         raise ValueError("Invalid status frame")
@@ -206,10 +206,15 @@ def parse_status(packet):
             or f[4] not in ("1", "2") or f[8] not in ("L", "M", "H")
             or len(f[17]) != 1 or len(f[18]) != 1):
         raise ValueError("Unrecognised amplifier status")
-    return (MODELS[f[0]], "Operate" if f[1] == "O" else "Standby",
+    status = (MODELS[f[0]], "Operate" if f[1] == "O" else "Standby",
             f[2]+"X", f[5], f[9].lstrip("0") or "0", f[8], f[4],
             f[6][0], f[3] if f[3] != "x" else EMPTY, ATU.get(f[6][1], EMPTY),
             f[10], f[11], f[12], f[13], f[14], f[17]+" / "+f[18])
+    # Dual dashboard only: keep the public 16-field status contract.
+    if extended and f[0] == "20K":
+        rx = f[7][0] if len(f[7]) == 2 and f[7][0] in "123456" and f[7][1] == "r" else EMPTY
+        return status + (f[15], f[16], rx)
+    return status
 
 
 def read_frame(port, header, length, timeout=.75):
@@ -283,7 +288,7 @@ def read_lcd(port):
     return parse_lcd(read_frame(port, LCD_HEADER, 371, timeout=.35))
 
 
-def read_status(port, trace=None):
+def read_status(port, trace=None, *, extended=False):
     if isinstance(port, LegacyPort):
         return port.status()
     started = time.perf_counter()
@@ -305,9 +310,9 @@ def read_status(port, trace=None):
                 need = length - len(candidate)
                 if need <= 0:
                     packet = bytes(candidate[:length])
-                    result = parse_status(packet)
+                    result = parse_status(packet, extended=extended)
                     if trace is not None:
-                        trace.record(packet, result, elapsed_ms=(time.perf_counter()-started)*1000)
+                        trace.record(packet, result[:16], elapsed_ms=(time.perf_counter()-started)*1000)
                     return result
             if len(data) > 304:
                 data = data[-76:]

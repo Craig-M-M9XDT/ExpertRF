@@ -8,6 +8,7 @@ from tkinter import messagebox, ttk
 import webbrowser
 
 from live_amp import Monitor
+from dual_panel import DualDesk
 from app_shell import AppShell
 from rounded_controls import install_rounded_styles
 from app_version import VERSION
@@ -33,6 +34,7 @@ GUIDE = (
     ("Apply the continuous HF preset", "Apply the standard continuous HF preset. The separate 11 m split preset has been removed. The amp keeps its existing labels; the original file is not changed."),
     ("Save an experimental copy", "Save to a new filename. The editor verifies the bytes it wrote. That check cannot establish how an amplifier will behave."),
     ("Live amplifier", "Choose App settings → Connection, then Connect. Exit SET and press TUNE in RX. Confirm the switch to Standby if prompted. Verify the TUNE indicator before using PTT. To change bypass, open Amp menu → SET → ANTENNA, highlight the slot and use Bypass. Follow the amp’s prompts to save and exit."),
+    ("Dual USB preview", "Select two different direct USB ports in Dual USB. Independent mode is the default. Use the offline 1.3K-FA and 2K-FA demos first. Disconnect all dual sessions before returning to Live amplifier."),
     ("Use SPE’s own update utility separately", "Consult SPE for firmware and update procedures for your exact amplifier. Check the permitted frequency range and equipment limits before transmitting."),
 )
 
@@ -50,7 +52,7 @@ def install_app_icon(root):
     return True
 
 
-def app(*, smoke_test=False, skip_intro=False):
+def app(*, smoke_test=False, skip_intro=False, dual_demo=None):
     root = tk.Tk()
     root.withdraw()
     root.title(TITLE)
@@ -109,10 +111,10 @@ def app(*, smoke_test=False, skip_intro=False):
     style.configure("ShellSubbrand.TLabel", background="#142131", foreground="#8EA8C0",
                     font=ui_font(8))
     style.configure("Nav.TButton", background="#142131", foreground="#C8D8E8",
-                    padding=(10, 8), borderwidth=0, relief="flat")
+                    padding=(6, 8), borderwidth=0, relief="flat")
     style.map("Nav.TButton", background=[("active", "#263B4E")], foreground=[("active", "#E3EDF6")])
     style.configure("Selected.Nav.TButton", background="#203B4E", foreground="#00B4D8",
-                    padding=(10, 8), font=ui_font(10, semibold=True), borderwidth=0, relief="flat")
+                    padding=(6, 8), font=ui_font(10, semibold=True), borderwidth=0, relief="flat")
     style.map("Selected.Nav.TButton", foreground=[("active", "#00B4D8")],
               background=[("active", "#263B4E")])
     style.configure("Chrome.TButton", background="#203040", foreground="#C8D8E8",
@@ -161,6 +163,10 @@ def app(*, smoke_test=False, skip_intro=False):
         Intro(root, done).start()
 
     ttk.Button(about, text="Replay M9XDT intro", command=play_intro).pack(anchor="w", pady=(10, 0))
+    dual = DualDesk(shell, monitor, initial_demo=dual_demo)
+    monitor.connection_guard = dual.single_guard
+    if dual_demo:
+        notebook.select(dual.page)
     shell.build_navigation(settings_command=monitor.open_settings)
 
     def begin(_intro=None):
@@ -174,7 +180,7 @@ def app(*, smoke_test=False, skip_intro=False):
             assert icon_installed, "Packaged AmpSuite icon is missing"
         assert root.title() == TITLE and "AmpSuite" in TITLE, "AmpSuite branding expected"
         assert [button.cget("text") for button in shell.buttons.values()] == [
-            "Firmware", "Live amplifier", "Guide", "About"
+            "Firmware", "Live amplifier", "Guide", "About", "Dual USB", "CO1-2"
         ], "Unexpected navigation pages"
         assert shell.settings_button.cget("text") == "Settings"
         assert notebook.current is monitor.panel, "Live amplifier must be the startup page"
@@ -196,6 +202,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gui-smoke-test", action="store_true")
     parser.add_argument("--no-intro", action="store_true", help="Open the front panel immediately")
+    parser.add_argument("--dual-demo", choices=("13K", "20K"), help="Offline dual amplifier simulation; no hardware access")
     args = parser.parse_args()
-    app(smoke_test=args.gui_smoke_test, skip_intro=args.no_intro)
+    app(smoke_test=args.gui_smoke_test, skip_intro=args.no_intro, dual_demo=args.dual_demo)
 

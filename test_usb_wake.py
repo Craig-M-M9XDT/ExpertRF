@@ -125,7 +125,7 @@ class WakeTests(unittest.TestCase):
         normal.assert_called_once()
         wake.assert_not_called()
     def test_wake_gate_bound_to_last_verified_usb(self):
-        m=Mock(); m.wake_endpoint=ENDPOINT; m.wake_model="2K-FA"; m.retired=[]; m.feeds={}
+        m=Mock(); m.connection_guard=None; m.wake_endpoint=ENDPOINT; m.wake_model="2K-FA"; m.retired=[]; m.feeds={}
         m.transport.get.return_value="USB / serial"; m.port.get.return_value="COM19"
         for model in ("1.3K-FA","1.5K-FA","2K-FA","1.5K-Taurus","1.0K-Taurus"):
             m.wake_model=model

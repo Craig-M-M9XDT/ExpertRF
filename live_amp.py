@@ -229,6 +229,7 @@ def matches(rows, khz):
 
 class Monitor:
     def __init__(self, notebook):
+        self.connection_guard = None
         panel = self.panel = ttk.Frame(notebook, padding=12)
         notebook.add(panel, text="Live amplifier")
         self.feeds = {}
@@ -695,6 +696,7 @@ class Monitor:
         return bool(self.wake_endpoint and self.wake_endpoint.transport == "USB"
                     and self.wake_model in USB_WAKE_MODELS
                     and not self.retired and "amp" not in self.feeds
+                    and (not getattr(self, "connection_guard", None) or not self.connection_guard(self.wake_endpoint))
                     and self.transport.get() == "USB / serial"
                     and self.port.get().strip() == self.wake_endpoint.address)
 
@@ -802,6 +804,12 @@ class Monitor:
         self.begin_connection(endpoint)
 
     def begin_connection(self, endpoint, wake_model=None):
+        guard = getattr(self, "connection_guard", None)
+        if guard and (reason := guard(endpoint)):
+            self.connection_error.configure(text=reason)
+            self.status.configure(text="Connection unavailable")
+            self.refresh_power_on()
+            return
         self.connection_error.configure(text="")
         self.meter_demo.set(False)
         if endpoint != self.wake_endpoint:
