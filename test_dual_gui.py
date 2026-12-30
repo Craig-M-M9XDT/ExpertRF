@@ -255,6 +255,8 @@ class DeskTests(TestCase):
         import socket
         from urllib.request import urlopen
         d=self.desk
+        d.remote.settings_path=Path(self.tmp.name)/"remote.json"
+        d.remote.login_path=Path(self.tmp.name)/"remote-login.json"
         d.remote.show()
         with socket.socket() as holder:
             holder.bind(("127.0.0.1",0))
@@ -269,3 +271,10 @@ class DeskTests(TestCase):
         d.toggle_demo("Standby")
         self.assertIsNone(d.remote.gateway)
         self.assertEqual(d.remote.token.get(),"")
+        d.remote.window.destroy()
+        d.remote.window=None
+        d.remote.show()
+        self.assertEqual(d.remote.port.get(),str(port))
+        self.assertFalse(d.remote.control.get())
+        self.assertFalse(d.remote.raw_control.get())
+        self.assertIsNone(d.remote.gateway)

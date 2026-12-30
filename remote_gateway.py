@@ -16,6 +16,7 @@ import time
 
 from amp_connection import COMMANDS, REQUEST, LOCAL_NETWORKS
 from dual_amp import AMPS, DUAL_MODELS, MAX_AGE, paired_fields, pair_summary
+from remote_auth import PasswordLogin
 
 HTTP_PORT = 8787
 SPE_PORTS = (4001, 4002)
@@ -262,7 +263,19 @@ class BoundedServer(socketserver.ThreadingMixIn):
 
 
 class APIHTTP(BoundedServer, HTTPServer):
-    pass
+    tls_context = None
+    login = None
+
+    def finish_request(self, request, client_address):
+        if self.tls_context is None:
+            return super().finish_request(request,client_address)
+        # Handshake inside the bounded client worker, not the accept loop.
+        request.settimeout(3)
+        try:
+            with self.tls_context.wrap_socket(request,server_side=True) as secured:
+                super().finish_request(secured,client_address)
+        except OSError:
+            return
 
 
 class APIHandler(BaseHTTPRequestHandler):
@@ -291,12 +304,16 @@ class APIHandler(BaseHTTPRequestHandler):
         self.send_body(code, json.dumps(obj, separators=(",", ":")).encode("utf-8"))
 
     def authorized(self):
-        expected = "Bearer " + self.server.hub.token
         supplied = self.headers.get("Authorization", "")
-        try:
-            valid = secrets.compare_digest(supplied, expected)
-        except TypeError:
-            valid = False
+        if self.server.login:
+            valid = supplied.startswith("Bearer ") and self.server.login.authorized(
+                self.client_address[0],supplied[7:])
+        else:
+            expected = "Bearer " + self.server.hub.token
+            try:
+                valid = secrets.compare_digest(supplied, expected)
+            except TypeError:
+                valid = False
         if not valid:
             self.result(401, {"error": "Access token required"})
         return valid
@@ -305,6 +322,8 @@ class APIHandler(BaseHTTPRequestHandler):
         if self.path == "/":
             from remote_dashboard import HTML
             self.send_body(200, HTML.encode("utf-8"), "text/html; charset=utf-8")
+        elif self.path == "/api/v1/auth/mode":
+            self.result(200,{"password":bool(self.server.login)})
         elif self.path == "/api/v1/status":
             if self.authorized():
                 data = self.server.hub.read()
@@ -312,7 +331,49 @@ class APIHandler(BaseHTTPRequestHandler):
         else:
             self.result(404, {"error": "Not found"})
 
+    def auth_post(self):
+        login=self.server.login
+        if not login or self.server.hub.closed.is_set():
+            self.result(403,{"error":"Password login unavailable"})
+            return
+        peer=self.client_address[0]
+        if self.path=="/api/v1/auth/logout":
+            try:
+                n=int(self.headers.get("Content-Length","0"))
+                if not 0<=n<=1024:
+                    raise ValueError()
+                if n:
+                    self.rfile.read(n)
+            except (ValueError,OSError):
+                self.result(400,{"error":"Invalid logout"})
+                return
+            token=self.headers.get("Authorization","")
+            if token.startswith("Bearer "):
+                login.logout(peer,token[7:])
+            self.result(200,{"result":"Disconnected"})
+            return
+        try:
+            n=int(self.headers.get("Content-Length","0"))
+            if not 0<n<=1024 or self.headers.get_content_type()!="application/json":
+                raise ValueError()
+            obj=json.loads(self.rfile.read(n))
+            if not isinstance(obj,dict):
+                raise ValueError()
+            if self.path=="/api/v1/auth/start" and set(obj)=={"username","nonce"}:
+                result=login.begin(peer,obj["username"],obj["nonce"])
+            elif self.path=="/api/v1/auth/finish" and set(obj)=={"nonce","proof"}:
+                result=login.finish(peer,obj["nonce"],obj["proof"])
+            else:
+                raise ValueError()
+        except (ValueError,TypeError,UnicodeError,OSError):
+            self.result(401,{"error":"Login failed or expired; check credentials or wait"})
+            return
+        self.result(200,result)
+
     def do_POST(self):
+        if self.path in ("/api/v1/auth/start","/api/v1/auth/finish","/api/v1/auth/logout"):
+            self.auth_post()
+            return
         if self.path != "/api/v1/control":
             self.result(404, {"error": "Not found"})
             return
@@ -398,7 +459,7 @@ class RawHandler(socketserver.BaseRequestHandler):
 
 class Gateway:
     """A stopped gateway is discarded; start a new one with a new access token."""
-    def __init__(self, host="127.0.0.1", port=HTTP_PORT, raw_peer=None, raw_ports=SPE_PORTS, *, roles=AMPS):
+    def __init__(self, host="127.0.0.1", port=HTTP_PORT, raw_peer=None, raw_ports=SPE_PORTS, *, roles=AMPS, account=None):
         host = private_address(host)
         peer = private_address(raw_peer) if raw_peer else None
         if not isinstance(port,int) or not 0 <= port <= 65535:
@@ -406,11 +467,14 @@ class Gateway:
         self.hub = RemoteHub()
         self.servers = []
         self.threads = []
+        self.login = PasswordLogin(account) if account else None
         try:
+            tls = account.tls_context() if account else None
             server = APIHTTP((host,port), APIHandler)
             server.hub = self.hub
+            server.tls_context,server.login=tls,self.login
             self.servers.append(server)
-            self.url = f"http://{host}:{server.server_address[1]}/"
+            self.url = f"{'https' if tls else 'http'}://{host}:{server.server_address[1]}/"
             self.raw_addresses = {}
             if peer:
                 for role,p in zip(roles,raw_ports):
@@ -429,6 +493,8 @@ class Gateway:
 
     def close(self):
         self.hub.close()
+        if self.login:
+            self.login.close()
         for server in self.servers[:len(self.threads)]:
             server.shutdown()
         for server in self.servers:

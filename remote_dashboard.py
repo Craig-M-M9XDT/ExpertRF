@@ -29,7 +29,7 @@ input{min-width:170px;flex:1}button{cursor:pointer;font-weight:600}button:hover:
 footer{color:#a8bacb;font-size:12px;margin-top:18px}
 </style></head><body>
 <header><div><small>M9XDT</small><h1>AmpSuite Remote</h1></div><div id="connection" role="status">Locked</div></header>
-<form id="auth"><input id="token" type="password" autocomplete="off" placeholder="Access token from AmpSuite" aria-label="Access token" required><button id="login" type="submit">Connect</button><button id="logout" type="button">Disconnect</button></form>
+<form id="auth"><input id="username" autocomplete="username" placeholder="Local username" aria-label="Local username" hidden><input id="token" type="password" autocomplete="off" placeholder="Access token from AmpSuite" aria-label="Access token" required><button id="login" type="submit" disabled>Connect</button><button id="logout" type="button">Disconnect</button></form>
 <div id="message" role="status">Enter the temporary access token displayed in AmpSuite.</div>
 <div id="cards"></div>
 <section id="pair"><h2>Station</h2><div id="pairNote">No connection</div><button id="both" disabled>Standby both</button></section>
@@ -47,7 +47,52 @@ for(const role of ["A","B"]){
  for(const [label,key] of actions){const b=document.createElement("button");b.textContent=label;b.disabled=true;b.onclick=()=>send(role,key);c.querySelector(".keys").append(b);buttons[key]=b;}
  cards[role]={c,metrics,buttons};q("cards").append(c);
 }
-let token="",state=null,epoch=0,busy=false;
+let token="",state=null,epoch=0,busy=false,accountMode=null;
+const enc=new TextEncoder();
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a)));
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function postAuth(path,obj){
+ const r=await fetch("/api/v1/auth/"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(obj),cache:"no-store",signal:AbortSignal.timeout(8000)});
+ if(!r.ok)throw Error("Login failed or expired");
+ return r.json();
+}
+async function hmac256(key,data){
+ const k=await crypto.subtle.importKey("raw",key,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ return new Uint8Array(await crypto.subtle.sign("HMAC",k,data));
+}
+async function passwordProof(username,password){
+ if(!window.isSecureContext||!crypto.subtle||location.protocol!=="https:")throw Error("Use the trusted HTTPS address for password login");
+ if(!/^[A-Za-z0-9_.@-]{1,64}$/.test(username)||!(/^[ -~]{12,128}$/).test(password))throw Error("Check username and passphrase");
+ const nonce=b64(crypto.getRandomValues(new Uint8Array(24))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+ const reply=await postAuth("start",{username,nonce});
+ const m=/^r=([A-Za-z0-9_-]{54,128}),s=([A-Za-z0-9+/=]+),i=600000$/.exec(reply.server_first);
+ if(!m||!m[1].startsWith(nonce)||m[1]===nonce)throw Error("Invalid server challenge");
+ const salt=unb64(m[2]);if(salt.length!==24)throw Error("Invalid server salt");
+ const key=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveBits"]);
+ const salted=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt,iterations:600000},key,256);
+ const client=await hmac256(salted,enc.encode("Client Key"));
+ const server=await hmac256(salted,enc.encode("Server Key"));
+ const stored=await crypto.subtle.digest("SHA-256",client);
+ const message=enc.encode("n="+username+",r="+nonce+","+reply.server_first+",c=biws,r="+m[1]);
+ const signature=await hmac256(stored,message);
+ const proof=b64(client.map((v,i)=>v^signature[i]));
+ const expected=b64(await hmac256(server,message));
+ const answer=await postAuth("finish",{nonce:m[1],proof});
+ if(answer.server_signature!==expected||typeof answer.token!=="string")throw Error("Server proof failed");
+ return answer.token;
+}
+async function authMode(){
+ try{
+  const r=await fetch("/api/v1/auth/mode",{cache:"no-store",signal:AbortSignal.timeout(4000)});
+  if(!r.ok)throw Error();
+  accountMode=!!(await r.json()).password;
+  q("username").hidden=!accountMode;q("username").required=accountMode;
+  q("token").placeholder=accountMode?"Local passphrase":"Access token from AmpSuite";
+  q("token").autocomplete=accountMode?"current-password":"off";
+  q("message").textContent=accountMode?"Sign in using your locally configured username and passphrase.":"Enter the temporary access token displayed in AmpSuite.";
+  q("login").disabled=false;
+ }catch(_){q("message").textContent="Unable to determine login mode. Reload the page.";}
+}
 function render(s){
  state=s;
  if(s){cards.B.c.hidden=!!s.single;q("pair").hidden=!!s.single;}
@@ -71,7 +116,8 @@ async function poll(e){
  try{
   const r=await fetch("/api/v1/status",{headers:{Authorization:"Bearer "+token},cache:"no-store",signal:AbortSignal.timeout(1800)});
   if(e!==epoch)return;
-  if(!r.ok)throw Error(r.status===401?"Incorrect token":"Station unavailable");
+  if(r.status===401){token="";render(null);q("message").textContent="Login rejected or expired. Connect again.";return;}
+  if(!r.ok)throw Error("Station unavailable");
   const j=await r.json();if(e!==epoch)return;
   render(j);
   if(!busy&&q("message").textContent.startsWith("Connection:"))q("message").textContent="";
@@ -90,7 +136,19 @@ async function send(role,action){
  finally{if(e===epoch){busy=false;render(null);}}
 }
 q("both").onclick=()=>send("AB","standby");
-q("auth").onsubmit=e=>{e.preventDefault();token=q("token").value.trim();q("token").value="";busy=false;epoch++;render(null);q("message").textContent="Connecting…";poll(epoch);};
-q("logout").onclick=()=>{epoch++;token="";q("token").value="";busy=false;render(null);q("message").textContent="Disconnected.";};
-render(null);
+async function revoke(t){if(accountMode&&t){try{await fetch("/api/v1/auth/logout",{method:"POST",headers:{Authorization:"Bearer "+t},signal:AbortSignal.timeout(3000)});}catch(_){}}}
+q("auth").onsubmit=async e=>{
+ e.preventDefault();if(accountMode===null)return;
+ const prior=token;token="";busy=false;const current=++epoch;render(null);q("login").disabled=true;
+ let secret=q("token").value;q("token").value="";q("message").textContent="Connecting…";
+ try{
+  await revoke(prior);
+  const next=accountMode?await passwordProof(q("username").value,secret):secret.trim();
+  if(current!==epoch){await revoke(next);return;}
+  token=next;poll(current);
+ }catch(err){if(current===epoch)q("message").textContent=err.message;}
+ finally{secret="";q("login").disabled=false;}
+};
+q("logout").onclick=()=>{epoch++;const prior=token;token="";q("token").value="";busy=false;render(null);q("message").textContent="Disconnected.";revoke(prior);};
+render(null);authMode();
 </script></body></html>"""

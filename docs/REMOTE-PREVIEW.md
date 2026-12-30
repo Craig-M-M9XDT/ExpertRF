@@ -1,4 +1,4 @@
-# AmpSuite Remote — Test 3 development preview
+# AmpSuite Remote — Test 4 development preview
 
 Based on AmpSuite v5.1.1 and the dual-amplifier development branch
 `849ef99e8e07e545104e72a2ffad39df8f8da5e3`. No release or main changes.
@@ -50,11 +50,51 @@ For off-site access connect the client and station PC to the same
 trusted encrypted VPN (for example Tailscale). Bind to its private VPN
 IPv4 address and permit only trusted clients in the VPN/firewall. Do not
 port-forward this service or the raw TCP endpoints to the public internet.
-The built-in HTTP service has no TLS; HTTP token and raw SPE data are
-plaintext on the underlying network. Use an isolated trusted LAN or
-encrypted VPN. A changing station assignment/paired selection revokes
+In temporary-token mode HTTP tokens and raw SPE data are plaintext on
+the underlying network. Use an isolated trusted LAN or encrypted VPN.
+Optional browser password-proof mode requires HTTPS; raw SPE stays
+separate and unencrypted. A changing station assignment/paired selection revokes
 control permission, and the default is always monitoring only.
 The token is random per server start, not saved or included in URLs.
+
+### Persistent settings (Test 4)
+
+Separate single and dual profiles retain the specific bind IPv4, browser
+port, trusted SmartSDR peer IPv4 and SPE A/B TCP ports in local user
+configuration. Use **Save connection settings**, or start successfully
+to save. Default ports remain 8787, 4001 and 4002; custom SPE TCP ports
+(including 7388) are supported. The dialog displays the active ports.
+No automatic start, authorization, session token or control state is
+restored. Temporary token text is masked; copy deliberately when needed.
+
+### Optional browser password-proof login (development preview)
+
+Stop the server and choose **Configure browser login**. Set a local
+username and strong 12–128 printable ASCII character passphrase, and
+select a trusted PEM certificate and matching unencrypted private key
+(protect that key locally). Browser login requires HTTPS and the browser
+must trust the certificate and use a matching hostname/IP. If you use
+a certificate for your VPN DNS name, replace the displayed IP in the
+HTTPS URL with that certificate's DNS name. Do not bypass certificate
+validation. Never expose either endpoint to the public Internet.
+
+The browser derives and sends a one-time SCRAM-SHA-256 proof, not the
+password. The station persists only the username, salt, stored key,
+server key and certificate/key paths locally. The username and proof
+travel inside HTTPS; the session token is held only in the browser page
+and expires after one hour. Each challenge expires after 30 seconds
+and can be used only once. Account mode disables the old shared token
+login. Logout revokes its session; stopping the server revokes all.
+The account may be removed by a deliberate local action; this returns
+to temporary-token mode on the next start. Existing sessions are not
+changed by edits to stopped-server configuration until restart.
+
+Marcus's raw SPE TCP driver has no password-proof mechanism. It remains
+restricted to the selected client IPv4, and ordinary control still needs
+separate local approval. Use a trusted encrypted VPN for remote SPE.
+This password-proof feature is experimental, not an independently
+audited general-purpose authentication service. Do not reuse a valuable
+password. Physical browser/iOS and certificate setup still need testing.
 
 ## Marcus Roskosch SmartSDR for iOS / Mac
 
@@ -80,9 +120,9 @@ It does not forward arbitrary bytes, modem lines, LCD, tune, menu,
 firmware or unknown commands. Read-only until the operator separately
 enables SmartSDR control in the local Remote dialog. The raw protocol
 has no password, so only permit a trusted fixed peer IP over an
-isolated LAN or VPN. SmartSDR physical-client compatibility still
-requires an actual iPhone/iPad/Mac retest of Test 3 and confirmation
-of command acknowledgements. Unsupported keys close the TCP connection;
+isolated LAN or VPN. SmartSDR iPhone telemetry was physically confirmed on a 2K-FA with
+Test 3. Other models, off-site VPN use and command acknowledgements
+still need physical validation. Unsupported keys close the TCP connection;
 SmartSDR may report no answer. Don't retry an uncertain command.
 
 ## Versioned browser API

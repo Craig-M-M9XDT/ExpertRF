@@ -300,6 +300,12 @@ class GuiTests(unittest.TestCase):
         self.assertGreater(m.remote_button.winfo_width(),50)
         self.assertEqual(m.remote_button.cget("text"),"Remote…")
         self.assertEqual(m.remote_button.winfo_manager(),"pack")
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        from remote_single import SingleRemote
+        m.remote=SingleRemote(m)
+        m.remote.panel.settings_path=Path(temp.name)/"remote.json"
+        m.remote.panel.login_path=Path(temp.name)/"login.json"
         m.remote_button.invoke()
         self.assertTrue(m.remote.panel.single)
         with socket.socket() as holder:
