@@ -165,6 +165,7 @@ def app(*, smoke_test=False, skip_intro=False, dual_demo=None):
     ttk.Button(about, text="Replay M9XDT intro", command=play_intro).pack(anchor="w", pady=(10, 0))
     dual = DualDesk(shell, monitor, initial_demo=dual_demo)
     monitor.connection_guard = dual.single_guard
+    monitor.remote_server_guard = lambda: "Stop the Dual USB remote server first." if dual.remote.gateway else ""
     if dual_demo:
         notebook.select(dual.page)
     shell.build_navigation(settings_command=monitor.open_settings)

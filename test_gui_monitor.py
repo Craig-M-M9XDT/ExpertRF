@@ -282,3 +282,31 @@ class GuiTests(unittest.TestCase):
                  if isinstance(child, (ttk.Button, ttk.Checkbutton))]
         self.assertIn("Apply continuous HF preset", texts)
         self.assertNotIn("11 m split preset", texts)
+
+    def test_live_remote_server_button(self):
+        import socket
+        from urllib.request import urlopen
+        m=self.monitor
+        self.root.geometry("960x700")
+        self.root.deiconify()
+        self.root.update_idletasks()
+        self.assertTrue(m.remote_button.winfo_viewable())
+        self.assertGreater(m.remote_button.winfo_width(),50)
+        self.assertEqual(m.remote_button.cget("text"),"Remote…")
+        self.assertEqual(m.remote_button.winfo_manager(),"pack")
+        m.remote_button.invoke()
+        self.assertTrue(m.remote.panel.single)
+        with socket.socket() as holder:
+            holder.bind(("127.0.0.1",0))
+            port=holder.getsockname()[1]
+        m.remote.panel.port.set(str(port))
+        m.remote.panel.start()
+        try:
+            self.assertIsNotNone(m.remote.panel.gateway)
+            self.assertFalse(m.remote.panel.gateway.hub.control)
+            self.assertEqual(m.remote_button.cget("text"),"Remote • monitor")
+            with urlopen(m.remote.panel.gateway.url,timeout=2) as response:
+                self.assertIn(b"AmpSuite Remote",response.read())
+        finally:
+            m.remote.stop()
+        self.assertEqual(m.remote_button.cget("text"),"Remote…")

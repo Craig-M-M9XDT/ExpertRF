@@ -526,6 +526,10 @@ class DualDesk:
         else:
             self.say("Press Display on each amp and check its counter below the keys.")
 
+    def remote_start_guard(self):
+        remote = getattr(self.monitor,"remote",None)
+        return "Stop the Live amplifier remote server first." if remote and remote.panel.gateway else ""
+
     def single_busy(self):
         return "amp" in self.monitor.feeds or bool(self.monitor.retired)
 

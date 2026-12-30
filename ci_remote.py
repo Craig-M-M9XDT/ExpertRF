@@ -22,7 +22,7 @@ def main():
     if unexpected:
         print("Unexpected skipped tests:", unexpected)
     # Windows does not define the POSIX-only virtual serial test.
-    minimum = 278 if sys.platform == "win32" else 279
+    minimum = 284 if sys.platform == "win32" else 285
     return int(not result.wasSuccessful() or bool(unexpected) or result.testsRun < minimum)
 
 

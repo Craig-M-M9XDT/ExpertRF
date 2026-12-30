@@ -148,6 +148,14 @@ class StatusHistory:
         with self.lock:
             return self.entries[-1] if self.entries else None
 
+    def capture_at(self, stamp, status):
+        """Return the capture corresponding to a published worker sample."""
+        with self.lock:
+            for item in reversed(self.entries):
+                if item.monotonic <= stamp:
+                    return item if item.status == status[:16] else None
+        return None
+
     def report(self):
         entries, count = self.snapshot()
         lines = [f"M9XDT AmpSuite v{VERSION} — modern SPE status diagnostics",

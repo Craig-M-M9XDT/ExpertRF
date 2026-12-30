@@ -2,8 +2,11 @@
 
 Based on AmpSuite v5.1.1 and the dual-amplifier development branch
 `849ef99e8e07e545104e72a2ffad39df8f8da5e3`. No release or main changes.
-The preview uses the Dual USB page for either one amplifier (A or B) or two.
-Existing Live amplifier and firmware editor behavior are unchanged.
+The Remote… button is available directly on both **Live amplifier** and **Dual USB**.
+Live amplifier uses its existing USB/LAN connection (one amplifier, TCP 4001);
+Dual USB can expose one or two amplifiers. No second serial connection is opened.
+The original 1K-FA legacy RS-232 protocol is not supported for remote operation.
+The firmware editor remains unchanged.
 
 ## First test (no hardware)
 
@@ -24,10 +27,22 @@ Existing Live amplifier and firmware editor behavior are unchanged.
 5. Select Stop remote server. Exiting/changing the demo or closing the
    application also stops the server and invalidates its token.
 
+## Single Live amplifier
+
+Open the regular **Live amplifier** page, connect the amplifier normally and
+select **Remote…** in its top toolbar next to Connect. Start the server and use
+the temporary browser token, or set the permitted SmartSDR client address and
+use TCP 4001. The remote browser displays only Amp A. Status and controls
+use the existing connection/worker; there is no need to open Dual USB or
+disconnect/reconnect. Only one of the Live amplifier and Dual USB servers
+can be running in the application at a time. Stop the other server first.
+Remote controls are blocked during local pending operations, menu use,
+active tuning, TX, or stale status. Changing connection revokes authorization.
+
 ## Local LAN / remote VPN
 
 For a physical test first verify each direct USB amplifier separately
-on Dual USB, in receive, with RF drive/PTT disabled. Use one or two USB
+on Live amplifier or Dual USB, in receive, with RF drive/PTT disabled. Use one or two USB
 connections. Choose the computer's **specific private LAN or VPN IPv4
 address** in Remote. Start the server manually; it does not autostart.
 On another device open the displayed URL and enter its temporary token.
@@ -53,7 +68,7 @@ optional SmartSDR client field in AmpSuite. This enables the two
 source-IP-restricted raw TCP listeners: A = 4001 and B = 4002.
 In SmartSDR choose Tools → Amplifier → SPE Expert → Network (TCP).
 Enter the AmpSuite host IP and **4001** for A or **4002** for B.
-Open the panel and connect. The official driver is single-amplifier,
+Open the panel and connect. The Live amplifier screen exposes only port 4001. The official driver is single-amplifier,
 so use one selected port in SmartSDR; the AmpSuite browser shows both.
 The raw bridge replies to the standard 6-byte status poll using the
 original checksum-validated 75/76-byte frame from that amplifier.
@@ -71,7 +86,7 @@ SmartSDR may report no answer. Don't retry an uncertain command.
 GET /api/v1/status
 Authorization: Bearer <temporary token>
 Returns version, snapshot revision, simulation flag, paired mode,
-A/B amplifier data or null, permitted actions and pair status.
+A/B amplifier data or null, single/dual mode, permitted actions and pair status.
 POST /api/v1/control
 Authorization: Bearer <temporary token>
 Content-Type: application/json

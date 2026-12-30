@@ -179,7 +179,7 @@ class RemoteHub:
             if total is not None and abs(station.links["A"].sample.stamp-station.links["B"].sample.stamp)>.6:
                 total=delta=None
         data = {"api": 1, "revision": self.revision, "simulation": bool(simulated),
-                "paired": station.paired, "control_enabled": self.control,
+                "paired": station.paired, "single": bool(getattr(station,"single",False)), "control_enabled": self.control,
                 "amplifiers": amps, "allowed": controls, "raw_allowed": raw_controls,
                 "pair": {"note": pair_note, "reported_sum_w": total, "difference_w": delta}}
         with self.lock:
@@ -384,7 +384,7 @@ class RawHandler(socketserver.BaseRequestHandler):
 
 class Gateway:
     """A stopped gateway is discarded; start a new one with a new access token."""
-    def __init__(self, host="127.0.0.1", port=HTTP_PORT, raw_peer=None, raw_ports=SPE_PORTS):
+    def __init__(self, host="127.0.0.1", port=HTTP_PORT, raw_peer=None, raw_ports=SPE_PORTS, *, roles=AMPS):
         host = private_address(host)
         peer = private_address(raw_peer) if raw_peer else None
         if not isinstance(port,int) or not 0 <= port <= 65535:
@@ -399,7 +399,7 @@ class Gateway:
             self.url = f"http://{host}:{server.server_address[1]}/"
             self.raw_addresses = {}
             if peer:
-                for role,p in zip(AMPS,raw_ports):
+                for role,p in zip(roles,raw_ports):
                     raw = RawTCP((host,p),RawHandler)
                     raw.hub,raw.peer,raw.role = self.hub,peer,role
                     self.servers.append(raw)

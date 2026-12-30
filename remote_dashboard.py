@@ -4,7 +4,7 @@ HTML = r"""<!doctype html>
 <title>AmpSuite Remote</title>
 <style>
 :root{color-scheme:dark;font:15px system-ui,sans-serif;background:#0d131f;color:#e8f1fa}
-*{box-sizing:border-box}body{margin:auto;max-width:1150px;padding:22px}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:auto;max-width:1150px;padding:22px}
 header{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #2c3f52;padding-bottom:14px}
 h1{font-size:26px;margin:0;color:#5edaf4}h2{margin:0;font-size:20px}small,.muted{color:#9eb5c9}
 #connection{font-weight:700;color:#ffbf64}
@@ -50,6 +50,7 @@ for(const role of ["A","B"]){
 let token="",state=null,epoch=0,busy=false;
 function render(s){
  state=s;
+ if(s){cards.B.c.hidden=!!s.single;q("pair").hidden=!!s.single;}
  q("connection").textContent=s?(s.simulation?"SIMULATION":s.control_enabled?"ONLINE • control enabled":"ONLINE • monitor only"):"OFFLINE";
  for(const role of ["A","B"]){
   const {c,metrics,buttons}=cards[role],a=s?.amplifiers?.[role];

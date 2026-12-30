@@ -150,12 +150,20 @@ def poll(stop, events, endpoint, controls, lights, status_trace=None, wake_model
                     command = None
                 if command:
                     action, argument, cancelled, expected, physical = command
+                    completion = True
                     try:
-                        value, note = perform_control(port, action, stop, argument,
-                                                      cancelled=cancelled, model=expected[0],
-                                                      expected_tune=tune_context(expected),
-                                                      check_home=action == "tune",
-                                                      on_tune_ack=lamp.start, status_trace=status_trace)
+                        if action == "remote":
+                            value, note, ok = physical.perform("A",port)
+                            # Operation uses the dual 2K extensions internally;
+                            # preserve Live amplifier's 16-field public status.
+                            value = value[:16] if value is not None else None
+                            completion = (physical,ok)
+                        else:
+                            value, note = perform_control(port, action, stop, argument,
+                                                          cancelled=cancelled, model=expected[0],
+                                                          expected_tune=tune_context(expected),
+                                                          check_home=action == "tune",
+                                                          on_tune_ack=lamp.start, status_trace=status_trace)
                     except LegacyReplyError as exc:
                         # Only the reply failed. One status refresh may recover
                         # the existing session, but the command is never replayed.
@@ -176,7 +184,7 @@ def poll(stop, events, endpoint, controls, lights, status_trace=None, wake_model
                         events.put((time.monotonic(), None,
                                     "Command outcome uncertain: " + str(exc), True))
                         return
-                    events.put((time.monotonic(), value, note, True))
+                    events.put((time.monotonic(), value, note, completion))
                     if value is None:
                         return
                     due = time.monotonic() + POLL_INTERVAL
@@ -230,6 +238,8 @@ def matches(rows, khz):
 class Monitor:
     def __init__(self, notebook):
         self.connection_guard = None
+        self.remote_server_guard = None
+        self.remote = None
         panel = self.panel = ttk.Frame(notebook, padding=12)
         notebook.add(panel, text="Live amplifier")
         self.feeds = {}
@@ -268,6 +278,8 @@ class Monitor:
         self.connect = ttk.Button(bar, text="Connect", style="Chrome.TButton", width=0,
                                   command=self.toggle_port)
         self.connect.pack(side="right")
+        self.remote_button = ttk.Button(bar,text="Remote…",style="Chrome.TButton",width=0,command=self.open_remote)
+        self.remote_button.pack(side="right",padx=6)
         self.power_on = ttk.Button(bar, text="USB Power on", style="Operate.TButton", width=0,
                                    command=self.request_power_on, state="disabled")
         self.power_on.pack(side="right", padx=6)
@@ -496,6 +508,13 @@ class Monitor:
         button.grid(row=row, column=col, sticky="ew", padx=2, pady=2)
         button.state(["disabled"])
         self.controls[action] = button
+
+    def open_remote(self):
+        # Lazy import avoids the dual engine importing its own Monitor module.
+        if self.remote is None:
+            from remote_single import SingleRemote
+            self.remote = SingleRemote(self)
+        self.remote.show()
 
     def open_menu(self):
         if self.menu is not None:
@@ -1154,6 +1173,9 @@ class Monitor:
                     self.samples.add(result[1],meter_readings(result[1],self.temp_scale.get()),result[0])
                 result = feed["events"].get()
                 if result[3] and key == "amp":
+                    if isinstance(result[3],tuple):
+                        op,ok = result[3]
+                        op.outcomes["A"] = (ok,result[1])
                     action, self.pending = self.pending, None
                     self.control_note.configure(text=result[2])
                     if action in BACKLIGHT_KEYS:
@@ -1219,6 +1241,8 @@ class Monitor:
                 self.display(data, error, stamp)
         if self.menu is not None:
             self.menu.update_panel()
+        if getattr(self,"remote",None) is not None:
+            self.remote.tick()
         if (hasattr(self, "diagnostics_tab") and self.settings.state() != "withdrawn"
                 and self.settings_tabs.select() == str(self.diagnostics_tab)):
             self.update_status_diagnostics()
@@ -1228,6 +1252,8 @@ class Monitor:
 
     def shutdown(self, event):
         if event.widget == self.panel:
+            if self.remote is not None:
+                self.remote.stop()
             if self.repaint is not None:
                 self.panel.after_cancel(self.repaint)
             if self.animation is not None:

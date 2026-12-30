@@ -10,6 +10,7 @@ class RemotePanel:
         self.gateway = None
         self.window = None
         self.identity = None
+        self.single = bool(getattr(desk.station,"single",False))
 
     def show(self):
         if self.window and self.window.winfo_exists():
@@ -37,7 +38,9 @@ class RemotePanel:
             entry.grid(row=row,column=1,sticky="ew",padx=(10,0))
             self.inputs.append(entry)
         ttk.Label(frame,text="Use a trusted LAN or encrypted VPN. Do not forward these ports to the internet. Browser token and SPE TCP traffic are not encrypted by AmpSuite.",wraplength=550,justify="left").grid(row=3,column=0,columnspan=2,sticky="w",pady=8)
-        ttk.Label(frame,text="SmartSDR SPE: A = TCP 4001, B = TCP 4002. Blank client IP disables both raw TCP listeners.",wraplength=550,justify="left").grid(row=4,column=0,columnspan=2,sticky="w")
+        detail = ("SmartSDR SPE: TCP 4001. Blank client IP disables raw TCP. Live amplifier USB/LAN only; original 1K-FA remote support is not available."
+                  if self.single else "SmartSDR SPE: A = TCP 4001, B = TCP 4002. Blank client IP disables both raw TCP listeners.")
+        ttk.Label(frame,text=detail,wraplength=550,justify="left").grid(row=4,column=0,columnspan=2,sticky="w")
         self.start_button = ttk.Button(frame,text="Start remote server",command=self.start)
         self.start_button.grid(row=5,column=0,sticky="w",pady=10)
         self.stop_button = ttk.Button(frame,text="Stop remote server",command=self.stop,state="disabled")
@@ -62,11 +65,15 @@ class RemotePanel:
     def start(self):
         if self.gateway:
             return
+        guard = getattr(self.desk,"remote_start_guard",None)
+        if guard and (reason := guard()):
+            messagebox.showerror("Remote server",reason,parent=self.window)
+            return
         try:
             port = int(self.port.get())
             if not 1024 <= port <= 65535:
                 raise ValueError("Choose a browser port from 1024 to 65535")
-            self.gateway = Gateway(self.host.get(),port,self.peer.get().strip() or None)
+            self.gateway = Gateway(self.host.get(),port,self.peer.get().strip() or None,roles=("A",) if self.single else ("A","B"))
         except (ValueError,OSError) as exc:
             messagebox.showerror("Remote server",str(exc),parent=self.window)
             return
@@ -94,7 +101,7 @@ class RemotePanel:
                 label += " • SIMULATION"
             self.desk.remote_button.configure(text="Remote • control" if self.gateway.hub.control else "Remote • monitor")
             self.status.set(f"{label}\n{self.gateway.url}"+
-                    ("\nSmartSDR TCP: 4001 (A), 4002 (B)" if self.gateway.raw_addresses else ""))
+                    (("\nSmartSDR TCP: 4001" if self.single else "\nSmartSDR TCP: 4001 (A), 4002 (B)") if self.gateway.raw_addresses else ""))
 
     def arm(self):
         if not self.gateway:
