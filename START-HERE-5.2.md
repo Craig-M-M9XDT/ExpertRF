@@ -4,6 +4,16 @@ Development build for testing one SPE Expert amplifier. Keep the published
 [v5.1.1 package](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.1.1) in a separate folder.
 No amplifier firmware change is needed.
 
+## Preview the amplifier meters
+
+With the amplifier disconnected, open **Settings → Front panel**. Tick
+**Preview meters**, choose a model and level, then select **Done**. Try
+Analogue, Segmented bars and RAG fade. Preview figures are simulated.
+When connected, AmpSuite uses the reported model, band and level. The scale
+endpoints are display markings only. An over-range reading keeps its number.
+Set the temperature unit to match the panel. Modern status does not include
+the unit. The original 1K-FA is always shown in °C.
+
 ## Before connecting
 
 Stop any older station server and close other applications holding the serial

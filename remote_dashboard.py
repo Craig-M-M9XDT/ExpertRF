@@ -19,7 +19,10 @@ input{min-width:170px;flex:1}button{cursor:pointer;font-weight:600}button:hover:
 .mode{font-weight:700;color:#6ce1b2}.tx{color:#ffb14f}.fault{color:#ff8a89}
 .power{font-size:38px;font-weight:800;font-variant-numeric:tabular-nums;margin:14px 0}
 .track{height:11px;border-radius:6px;background:#253a4c;overflow:hidden}
-.fill{height:100%;width:0;background:linear-gradient(90deg,#52dcb3,#ffe17c,#ff7d75)}
+.fill{height:100%;width:100%;background:linear-gradient(90deg,#52dcb3,#ffe17c 60%,#ff7d75);clip-path:inset(0 100% 0 0)}
+.scale{color:#a9bfd2;font-size:12px;text-align:right;margin-top:5px;font-variant-numeric:tabular-nums}
+.scale.over,.metric .over{color:#ffb14f}
+.metric strong.gauge{padding-bottom:6px;background:linear-gradient(to right,#50d8f1 var(--pct),#344b60 var(--pct)) left bottom/100% 3px no-repeat}
 .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:16px 0}
 .metric{background:#1b3042;border-radius:7px;padding:9px;min-width:0}
 .metric span{font-size:11px;display:block;color:#a7bdcf}.metric strong{display:block;margin-top:4px;overflow-wrap:anywhere;font-size:15px}
@@ -58,14 +61,14 @@ footer{color:#a8bacb;font-size:12px;margin-top:18px;line-height:1.6}
 <footer>Use an encrypted VPN for off-site access. HTTP and SmartSDR TCP are unencrypted. The station operator authorises browser keys, LCD navigation and power separately. RF keying, tuning and firmware changes are unavailable here.</footer>
 <script>
 const q=id=>document.getElementById(id);
-const fields=[["Band","band"],["TX antenna","antenna"],["Input","input"],["Level","level"],["ATU SWR","atu_swr"],["Antenna SWR","antenna_swr"],["ATU","atu"],["Bank","bank"],["PA volts","voltage"],["PA amps","current"],["Heatsink °C","heatsink"],["Warn / alarm","warning_alarm"],["Lower sink °C","lower_heatsink"],["Combiner °C","internal_combiner"],["RX antenna","rx_antenna"]];
+const fields=[["Band","band"],["TX antenna","antenna"],["Input","input"],["Level","level"],["ATU SWR","atu_swr"],["Antenna SWR","antenna_swr"],["ATU","atu"],["Bank","bank"],["PA volts","voltage"],["PA amps","current"],["Heatsink","heatsink"],["Warn / alarm","warning_alarm"],["Lower sink","lower_heatsink"],["Combiner","internal_combiner"],["RX antenna","rx_antenna"]];
 const actions=[["Standby","standby"],["Operate","operate"],["Level","power"],["Input","input"],["Antenna","antenna"],["Display","display"],["Light on","light_on"],["Light off","light_off"]];
 const menuActions=[["CAT","cat"],["◀ Prev","left"],["SET","set"],["Next ▶","right"]];
 const lifecycleActions=[["Connect USB","connect"],["Power on","power_on"],["Power off","power_off"]];
 const cards={};
 for(const role of ["A","B"]){
  const c=document.createElement("article");c.className="card";
- c.innerHTML='<div class="top"><h2>AMP '+role+'</h2><span class="mode">OFFLINE</span></div><div class="model">No amplifier</div><div class="power">— W</div><div class="track"><div class="fill"></div></div><div class="metrics"></div><div class="keys"></div>';
+ c.innerHTML='<div class="top"><h2>AMP '+role+'</h2><span class="mode">OFFLINE</span></div><div class="model">No amplifier</div><div class="power">— W</div><div class="track"><div class="fill"></div></div><div class="scale"></div><div class="metrics"></div><div class="keys"></div>';
  const metrics={},buttons={};
  for(const [label,key] of fields){const d=document.createElement("div");d.className="metric";const t=document.createElement("span");t.textContent=label;const v=document.createElement("strong");v.textContent="—";d.append(t,v);c.querySelector(".metrics").append(d);metrics[key]=v;}
  for(const [label,key] of actions){const b=document.createElement("button");b.textContent=label;b.disabled=true;b.onclick=()=>send(role,key);c.querySelector(".keys").append(b);buttons[key]=b;}
@@ -161,10 +164,33 @@ function render(s){
   const {c,metrics,buttons}=cards[role],a=s?.amplifiers?.[role];
   c.querySelector(".model").textContent=a?a.model:"No fresh status";
   const m=c.querySelector(".mode");m.textContent=a?a.rx_tx+" / "+a.mode:"OFFLINE";m.className="mode"+(a?.warning_alarm!=="N / N"&&a?" fault":a?.rx_tx==="TX"?" tx":"");
-  c.querySelector(".power").textContent=a?(a.rx_tx==="TX"?a.watts+" W":"RX"):"— W";
-  const limit={"1.3K-FA":1300,"1.5K-FA":1500,"2K-FA":2000,"1.5K-Taurus":1500,"1.0K-Taurus":1000}[a?.model]||0;
-  c.querySelector(".fill").style.width=limit&&a?.rx_tx==="TX"?Math.min(100,Math.max(0,Number(a.watts)/limit*100))+"%":"0%";
-  for(const [,key] of fields)metrics[key].textContent=a?.[key]??"—";
+  const tx=a?.rx_tx==="TX", limit=a?.rf_scale_w;
+  const watts=tx&&/^[0-9]+$/.test(a.watts)?Number(a.watts):null;
+  c.querySelector(".power").textContent=watts!==null?watts+" W":a&&!tx?"RX":"— W";
+  const ratio=limit&&watts!==null?Math.min(1,watts/limit):0;
+  c.querySelector(".fill").style.clipPath="inset(0 "+(100-100*ratio)+"% 0 0)";
+  const scale=c.querySelector(".scale"), over=!!limit&&watts>limit;
+  scale.textContent=limit?(over?"Outside scale · ":"")+"0–"+limit+" W":"";
+  scale.classList.toggle("over",over);
+  for(const [,key] of fields){
+   let value=key==="level"?a?.level_label:a?.[key];
+   if(key==="atu_swr"||key==="antenna_swr"){
+    if(!tx||!(Number(value)>=1))value=null;
+   }else if((key==="current"||key==="voltage")&&!tx&&Number(value)===0)value=null;
+   const metric=metrics[key], bounds=a?.meter_ranges?.[key];
+   if(bounds&&(value===""||!Number.isFinite(Number(value))))value=null;
+   const valid=!!bounds&&value!=null;
+   const temp=["heatsink","lower_heatsink","internal_combiner"].includes(key);
+   const label=temp&&a?.temperature_unit?a.temperature_unit:"";
+   metric.textContent=valid?value+label:value??"—";
+   metric.classList.toggle("gauge",valid);
+   metric.classList.toggle("over",valid&&(Number(value)<bounds[0]||Number(value)>bounds[1]));
+   metric.title=valid?bounds[0]+"–"+bounds[1]+label:"";
+   if(valid){
+    const fraction=(Number(value)-bounds[0])/(bounds[1]-bounds[0]);
+    metric.style.setProperty("--pct",Math.max(0,Math.min(100,100*fraction))+"%");
+   }
+  }
   for(const [,key] of actions)buttons[key].disabled=busy||!s?.allowed?.[role]?.includes(key);
   const rec=s?.lifecycle?.[role],card=cards[role],screen=s?.lcd?.[role];
   card.keyNote.textContent=s?.control_note||"";

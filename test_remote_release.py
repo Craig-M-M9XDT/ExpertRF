@@ -166,7 +166,11 @@ class ModelBoundaryTests(unittest.TestCase):
                 hub.set_controls(True, True)
                 hub.tick(station)
                 data = hub.read()
-                self.assertEqual(data["amplifiers"]["A"]["model"], EXPECTED[wire])
+                amp = data["amplifiers"]["A"]
+                self.assertEqual(amp["model"], EXPECTED[wire])
+                self.assertEqual(amp["level"], "L")
+                self.assertEqual(amp["level_label"], {"10T":"HALF", "10K":"L"}.get(wire, "LOW"))
+                self.assertEqual(amp["rf_scale_w"], {"20K":600, "10K":1000}.get(wire, 500))
                 self.assertIsNone(data["amplifiers"]["B"])
                 if wire in ("13K", "15K", "20K"):
                     self.assertIn("input", data["allowed"]["A"])

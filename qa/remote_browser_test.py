@@ -56,6 +56,21 @@ def exercise(browser, digest):
             assert not page.locator("#cards").is_visible()
             enter_token()
 
+        meter = page.locator(".card:visible")
+        expect(meter.locator(".scale")).to_have_text("0–600 W")
+        expect(meter.locator(".power")).to_have_text("RX")
+        case.change(lambda: setattr(case.bench, "case", "TX sample"))
+        expect(meter.locator(".power")).to_have_text("1850 W")
+        expect(meter.locator(".scale")).to_have_text("0–2400 W")
+        expect(meter.locator(".gauge")).to_have_count(7)
+        expect(meter.locator(".gauge").filter(has_text="61.2")).to_have_attribute("title","0–80")
+        expect(meter.locator(".gauge").filter(has_text="1.08")).to_have_attribute("title","1–3")
+        expect(meter.locator(".gauge").filter(has_text="1.12")).to_have_attribute("title","1–5")
+        hidden = meter.locator(".fill").evaluate("el => parseFloat(el.style.clipPath.split(' ')[1])")
+        assert abs(hidden - 100*(1-1850/2400)) < .01
+        assert not page.locator(".card:visible button:enabled").count()
+        case.change(lambda: setattr(case.bench, "case", "Standby"))
+        expect(meter.locator(".scale")).to_have_text("0–600 W")
         assert not page.locator(".card:visible button:enabled").count()
         case.arm()
         page.locator(".card:visible button", has_text="Input").click()
@@ -82,7 +97,7 @@ def exercise(browser, digest):
         assert case.thread.is_alive()
         assert not errors, errors
         print("Chromium", "Digest" if digest else "temporary token",
-              "passed mobile sign-in, monitor, confirmed Input, revocation, sign-out, return and loss of feed")
+              "passed mobile sign-in, RX/TX meter scaling, monitor, confirmed Input, revocation, sign-out, return and loss of feed")
     finally:
         if ctx:
             ctx.close()

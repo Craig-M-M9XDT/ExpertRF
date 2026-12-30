@@ -660,8 +660,10 @@ class PanelWorkflow(unittest.TestCase):
             m.appearance.layout = layout
             with patch("live_amp.save_appearance"):
                 m.apply_appearance()
-            m.display(DEMO_STATUS, "")
-            reading = list(DEMO_STATUS)
+            initial = list(DEMO_STATUS)
+            initial[5] = "H"
+            m.display(tuple(initial), "")
+            reading = initial.copy()
             reading[4] = "1300"
             meter = m.meters[0]
             static = meter.find_withtag("surface")
@@ -669,7 +671,7 @@ class PanelWorkflow(unittest.TestCase):
             original = meter.position
             m.display(tuple(reading), "")
             self.assertEqual(m.values[4].cget("text"), "1300")
-            self.assertEqual(meter.itemcget("readout", "text"), "1.300 kW")
+            self.assertEqual(meter.itemcget("readout", "text"), "1300 W")
             start, _, target, _ = meter.motion
             meter.advance(start+.08)
             self.assertGreater(meter.position, original)
@@ -679,14 +681,14 @@ class PanelWorkflow(unittest.TestCase):
             self.assertEqual(meter.find_withtag("surface"), static)
             self.assertEqual(meter.find_withtag("needle"), marker)
             self.assertEqual(len(m.samples.power), 2)
-            m.display(DEMO_STATUS, "")
+            m.display(tuple(initial), "")
             self.assertIsNotNone(m.animation)
             reading[2], reading[4] = "RX", "0"
             reading[10:14] = ("0.00", "0.00", "0.0", "0.0")
             before = [g.position for g in m.meters[:-1]]
             m.display(tuple(reading), "")
             self.assertEqual(m.values[2].cget("text"), "RX")
-            self.assertEqual(meter.itemcget("readout", "text"), "0.000 kW")
+            self.assertEqual(meter.itemcget("readout", "text"), "0 W")
             self.assertEqual(m.meters[1].itemcget("readout", "text"), "—")
             self.assertEqual(m.meters[-1].reading.value, 42)
             self.assertIsNone(m.meters[-1].motion)
@@ -768,3 +770,41 @@ class PanelWorkflow(unittest.TestCase):
         self.assertIsNone(m.animation)
         self.assertFalse(m.samples.power)
         self.assertFalse(self.amp.keys)
+
+    def test_offline_preview_every_supported_face_without_control_or_history(self):
+        m = self.m
+        m.demo_button.invoke()
+        cases = (("1.3K-FA", (500,1000,1500)), ("1.5K-FA", (500,1000,1600)),
+                 ("2K-FA", (600,1200,2400)), ("1.5K-Taurus", (500,1000,1600)),
+                 ("1.0K-Taurus", (500,1000)), ("1K-FA", (600,1200)))
+        for model, ends in cases:
+            m.demo_model.set(model)
+            m.set_demo_levels()
+            levels = ("HALF","FULL") if len(ends)==2 else ("LOW","MID","MAX")
+            self.assertEqual(tuple(m.demo_level.cget("values")),levels)
+            for i, end in enumerate(ends):
+                m.demo_level.current(i)
+                m.refresh_meters()
+                self.assertIn(levels[i],m.meter_status.cget("text"))
+                self.assertEqual(m.meters[0].reading.ticks[-1],end)
+                self.assertIsNone(m.latest)
+                self.assertFalse(m.samples.power)
+                self.assertFalse(self.amp.keys)
+        m.display(DEMO_STATUS, "")
+        self.assertFalse(m.meter_demo.get())
+        self.assertTrue(m.demo_level.instate(["disabled"]))
+        self.assertTrue(m.demo_model.instate(["disabled"]))
+        self.assertEqual(m.meters[0].reading.ticks[-1],1000)
+
+    def test_upper_lower_and_combiner_are_distinct_and_clear_together(self):
+        self.amp.data = EXAMPLE.replace(b" 33,  0,  0",b" 44, 42, 37")
+        m = self.m
+        m.temp_scale.set("°C")
+        m.connect.invoke()
+        self.wait_for(lambda: m.latest is not None)
+        self.assertEqual(m.meters[-1].reading.readout,"44 °C")
+        self.assertIn("Lower sink 42°C", m.sink_temperatures.cget("text"))
+        self.assertIn("Combiner 37°C", m.sink_temperatures.cget("text"))
+        m.disconnected("Offline")
+        self.assertEqual(m.sink_temperatures.cget("text"),"")
+        self.assertIsNone(m.meters[-1].reading.value)

@@ -21,7 +21,7 @@ class MeterTests(unittest.TestCase):
         self.assertNotIn(rag_color(.8), (GREEN, AMBER, RED))
         for model, level, watts, expected in (("2K-FA", "L", 360, AMBER),
                                                ("2K-FA", "H", 1440, AMBER),
-                                               ("1.5K-FA", "H", 1500, RED)):
+                                               ("1.5K-FA", "H", 1600, RED)):
             reading = meter_readings(status(f0=model, f5=level, f4=str(watts)))[0]
             self.assertEqual(rag_color(scaled_fraction(reading.value, reading.ticks[0],
                                                         reading.ticks[-1])), expected)
@@ -33,15 +33,15 @@ class MeterTests(unittest.TestCase):
 
     def test_correct_field_mapping(self):
         gauges = meter_readings(DEMO_STATUS)
-        self.assertEqual([g.value for g in gauges], [.845, 1.28, 48.1, 27.6, 1.55, 42])
-        self.assertEqual(gauges[0].readout, "0.845 kW")
-        self.assertEqual(gauges[0].ticks[-1], 1.5)
+        self.assertEqual([g.value for g in gauges], [845, 1.28, 48.1, 27.6, 1.55, 42])
+        self.assertEqual(gauges[0].readout, "845 W")
+        self.assertEqual(gauges[0].ticks[-1], 1000)
 
     def test_atu_and_antenna_swr_independent(self):
         for antenna, expected in (("0.00", None), ("1.00", 1.), ("3.92", 3.92), ("inf", None), ("", None)):
             readings = meter_readings(status(f0="2K-FA", f10="1.12", f11=antenna))
             self.assertEqual([g.title for g in readings],
-                             ["RF OUTPUT", "ATU SWR", "PA VOLTAGE", "PA CURRENT", "ANTENNA SWR", "TEMPERATURE"])
+                             ["RF OUTPUT", "ATU SWR", "PA VOLTAGE", "PA CURRENT", "ANTENNA SWR", "UPPER SINK"])
             self.assertEqual(readings[1].readout, "1.12")
             self.assertEqual(readings[4].value, expected)
         readings = meter_readings(status(f10="0.00", f11="1.01"))
@@ -55,11 +55,11 @@ class MeterTests(unittest.TestCase):
         self.assertIsNone(rx[4].value)
 
     def test_power_range_is_model_specific_and_overflow_is_labelled(self):
-        gauge = meter_readings(status(f0="1.5K-FA", f4="1800"))[0]
-        self.assertEqual(gauge.ticks[-1], 1.5)
-        self.assertEqual(gauge.readout, "1.800 kW")
+        gauge = meter_readings(status(f0="1.5K-FA", f4="1800", f5="H"))[0]
+        self.assertEqual(gauge.ticks[-1], 1600)
+        self.assertEqual(gauge.readout, "1800 W")
         self.assertEqual(gauge.note, "Outside scale")
-        self.assertEqual(scaled_fraction(gauge.value, 0, 1.5), 1)
+        self.assertEqual(scaled_fraction(gauge.value, 0, 1600), 1)
 
     def test_invalid_values_are_not_fake_zero(self):
         for value in ("NaN", "inf", "bad", "", None):
@@ -78,8 +78,9 @@ class MeterTests(unittest.TestCase):
                 self.assertEqual(gauge.note, "Outside scale" if watts > ticks[-1] else "")
             for model in ("1.3K-FA", "1.5K-FA"):
                 other = meter_readings(status(f0=model, f5=level))[0]
-                self.assertEqual(other.ticks[-1], 1.5)
-                self.assertEqual(other.readout, "0.845 kW")
+                maximum = 1500 if model == "1.3K-FA" else 1600
+                self.assertEqual(other.ticks[-1], {"L":500, "M":1000, "H":maximum}[level])
+                self.assertEqual(other.readout, "845 W")
 
     def test_rx_without_rf(self):
         gauges = meter_readings(status(f2="RX", f4="0000", f10="0.00", f11="0.00", f12="0.0", f13="0.0"))
@@ -88,7 +89,7 @@ class MeterTests(unittest.TestCase):
         self.assertEqual(gauges[-1].value, 42)
 
     def test_temperature_scale_does_not_convert_raw_reading(self):
-        for setting, unit, end in (("As reported", "°", 200), ("°C", "°C", 100), ("°F", "°F", 250)):
+        for setting, unit, end in (("As reported", "°", 120), ("°C", "°C", 120), ("°F", "°F", 248)):
             gauge = meter_readings(status(f14="105"), setting)[-1]
             self.assertEqual(gauge.value, 105)
             self.assertEqual(gauge.readout, f"105 {unit}")

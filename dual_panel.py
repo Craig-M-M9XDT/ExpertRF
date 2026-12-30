@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from amp_connection import EMPTY
+from meter_scales import power_face
 from dual_amp import (AMPS, ROLES, DEFAULTS, FORMATS, Device, Station, Preferences,
                       devices, match_usb, validate_choices, pair_summary, paired_fields, DUAL_MODELS)
 from dual_demo import Bench
@@ -72,7 +73,7 @@ class RFBar(tk.Canvas):
         self.bind("<Configure>", self.redraw)
 
     def show(self, status):
-        values = (status[0],status[2],status[4]) if status else None
+        values = (power_face(status).watts,status[2],status[4]) if status else None
         if values != self.data:
             self.data = values
             self.redraw()
@@ -82,12 +83,11 @@ class RFBar(tk.Canvas):
         w = self.winfo_width()
         if w < 100:
             return
-        model, state, raw = self.data or ("",None,"")
-        limit = {"1.3K-FA":1300,"1.5K-FA":1500,"2K-FA":2000}.get(model)
+        limit, state, raw = self.data or (None,None,"")
         watts = int(raw) if raw.isdigit() and state=="TX" else None
         value = format_value(watts, " W") if state!="RX" else "RX"
         self.create_text(13,20,text="RF OUT",fill=SUB,anchor="w",font=ui_font(-12,bold=True))
-        self.create_text(w-13,21,text=value,fill=self.accent if self.data else SUB,anchor="e",
+        self.create_text(w-13,21,text=value,fill=AMBER if watts and watts>limit else self.accent if self.data else SUB,anchor="e",
                          font=ui_font(-27,mono=True,bold=True))
         count = 54
         for i in range(count):
@@ -201,8 +201,8 @@ class AmpCard:
                 val += " V" if field==12 else " A"
             if field==14 and val!=EMPTY:
                 val += "°"
-            if field==5:
-                val = {"H":"High","M":"Mid","L":"Low"}.get(val,val)
+            if field==5 and status:
+                val = power_face(status).level.title()
             set_text(item,val,RED if fault and field==15 else (INK if val!=EMPTY else SUB))
         if status and len(status)>=19 and status[0]=="2K-FA":
             set_text(self.sink_heading,"Upper sink")

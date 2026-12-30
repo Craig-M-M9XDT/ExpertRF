@@ -118,6 +118,12 @@ class LiveRemoteTests(TestCase):
         state=self.state()
         self.assertTrue(state["single"])
         self.assertEqual(state["amplifiers"]["A"]["model"],"2K-FA")
+        amp = state["amplifiers"]["A"]
+        self.assertEqual(amp["meter_ranges"]["current"],[0,80])
+        self.assertEqual(amp["meter_ranges"]["atu_swr"],[1,3])
+        self.assertEqual(amp["meter_ranges"]["antenna_swr"],[1,5])
+        self.assertEqual(amp["rf_scale_w"],600)
+        self.assertEqual((amp["heatsink"],amp["lower_heatsink"],amp["internal_combiner"]),("32","31","30"))
         self.assertIsNone(state["amplifiers"]["B"])
         self.assertEqual(set(self.gateway.raw_addresses),{"A"})
         self.arm()

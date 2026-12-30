@@ -81,7 +81,7 @@ Select **RAG fade** in the Meter layout menu for a continuous green-to-amber-to-
 
 To see the layout without a connection, open **App settings → Front panel**, turn on **Preview meters** and press **Done**.
 
-Use the dashboard to send the front-panel TUNE key, open the amplifier’s CAT and antenna menus, and watch the power meter change scale with the 2K-FA. All three meter layouts have adjustable motion and return speed after TX.
+Use the dashboard to send the front-panel TUNE key, open the amplifier’s CAT and antenna menus, and watch the power meter follow the reported power level. All three meter layouts have adjustable motion and return speed after TX.
 
 The portable native packages include Python, Tk, Pillow and pySerial. No amplifier firmware update is needed. The Windows and Linux executables are unsigned and the macOS application is not Developer ID-notarised. See [platform installation instructions](START-HERE-5.1.1.md).
 
@@ -113,15 +113,28 @@ With the amplifier connected and the radio in receive, open **App settings → F
 
 If the 2K-FA screen is still dark, select **Amp menu…** beside the buttons. In Standby and RX, use **SET**, then **Prev** or **Next** to select **DISPLAY** and press **SET**. Check the backlight and contrast as described in [SPE’s 2K-FA manual, page 28](https://www.spetlc.com/images/download/2K-FA/EXPERT2K-FA-EN-rev.3.0.pdf#page=28). The shortcut opens the viewer and leaves the settings unchanged.
 
-## 2K-FA power meter
+## Power and telemetry meters
 
-| Level | Scale marks in watts |
-| --- | --- |
-| LOW | 0 · 150 · 300 · 450 · 600 |
-| MID | 0 · 300 · 600 · 900 · 1,200 |
-| MAX | 0 · 600 · 1,200 · 1,800 · 2,400 |
+To try the meters without any equipment, go to **Settings → Front panel**, tick **Preview meters**, choose the amplifier and power setting, then select **Done**. The preview stays offline. Connecting disables it. In live use, the received status selects the scale in all three layouts, for Instant, AVG and sample peak. Changing amplifier, band, mode or level clears the RF sample history.
 
-The amplifier’s status selects the scale in both layouts and in Instant, AVG and sample peak modes. A level change clears the previous RF average and peak. These display ranges do not change the amplifier output. Other amplifier models keep their existing scales.
+The table gives the **last mark on each dial in watts**, with four equal intervals from zero. RF below full scale stays proportional. The number keeps the reported value even when a pointer reaches the end stop. Display endpoints and colours do not set amplifier output or change protection.
+
+| SPE Expert model | LOW | MID | MAX | HALF | FULL | PA current |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.3K-FA, including series 1–3 | 500 | 1,000 | 1,500 | — | — | 0–50 A |
+| 1.3K-FA reporting 4 m (band 11) | 200 | 400 | 800 | — | — | 0–50 A |
+| 1.5K-FA | 500 | 1,000 | 1,600 | — | — | 0–50 A |
+| 1.5K-Taurus | 500 | 1,000 | 1,600 | — | — | 0–50 A |
+| 2K-FA | 600 | 1,200 | 2,400 | — | — | 0–80 A |
+| 1.0K-Taurus (10T) | — | — | — | 500 | 1,000 | 0–50 A |
+| Original 1K-FA | — | — | — | 600 | 1,200 | 0–50 A |
+
+- **Series and ratings.** The modern status reply gives a model and level without a hardware series. For example, early 1.3K-FA manuals list 450/800 W for Low/Mid and later ones list 500/900 W. Their meter faces both end at 500/1,000 W. AmpSuite uses shared markings where confirmed across samples. Never use a meter endpoint as a drive target.
+- **Two-level models.** The PK5 sample associates L and M with Half and Full. Confirm this against the physical Taurus. An unexpected H retains its raw label. An unidentified 10K stays on a neutral 1,000 W face with the raw level. Original 1K-FA uses its own protocol, including a 200 W drive face in Standby and a single Standby SWR reading. Its gain field never supplies antenna SWR.
+- **Voltage and SWR.** PA voltage uses the panel's 0–60 V scale. ATU-side SWR uses a closer 1–3 view and antenna SWR uses 1–5. SWR is independent on each side and is blank during RX. A missing or invalid reading stays blank. Where available the 2K-FA shows upper heatsink, lower heatsink and combiner temperatures separately.
+- **Temperature.** Set the same unit as the amplifier under **Front panel**. Modern frames lack a unit flag. As reported shows the raw value on a 0–120° display. The 1.3K and 1.5K FA ranges are 0–120 °C or 32–248 °F to leave room for series differences. Other modern models use 0–100 °C or 32–212 °F. Selecting a unit labels the received number. The original 1K-FA decoder already converts to Celsius.
+
+Meter markings were compared with available PK1–PK5 display tables and SPE documentation. Taurus mapping and actual output still need checking on equipment. See SPE's [status fields](https://www.spetlc.com/images/download/SPE_Application_Programmers_Guide.pdf#page=9), [first series](https://www.spetlc.com/images/download/1.3K-FA/EXPERT_1%203K-FA-EN-rev.1.1.pdf), [second series](https://www.spetlc.com/images/download/1.3K-FA/User.Manual.EXPERT.1.3K-FA-EN-rev.2.1.Second.Series.pdf), [third series](https://www.spetlc.com/images/download/1.3K-FA/User.Manual.EXPERT.1.3K-FA-EN-rev.3.2.Third.Series.pdf), [1.5K-FA](https://www.spetlc.com/images/download/1.5K-FA/User.Manual.EXPERT.1.5K-FA-EN-rev.3.2.Third.Series.pdf), [2K-FA](https://www.spetlc.com/en/products/expert-2k-fa-uk.html), [1.5K-Taurus](https://www.spetlc.com/en/products/expert-1-5k-taurus-uk.html), [1.0K-Taurus](https://www.spetlc.com/en/products/expert-1-0k-taurus-uk.html) and [original 1K-FA](https://www.spetlc.com/images/download/1K-FA/serie3/EXPERT1K-FA-EN-rev.3.2.pdf#page=68).
 
 ## Smoother meters
 

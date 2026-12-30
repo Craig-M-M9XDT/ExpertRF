@@ -236,7 +236,7 @@ class GuiTests(unittest.TestCase):
             m.rf_mode.set("AVG (samples)")
             with patch("live_amp.save_appearance"):
                 m.apply_appearance()
-            self.assertEqual(m.meters[0].reading.readout,"0.675 kW")
+            self.assertEqual(m.meters[0].reading.readout,"675 W")
             self.assertTrue(m.meters[0].find_withtag("artwork"))
             self.assertEqual(len(m.meters[0].find_withtag("segment")),60)
             self.assertTrue(m.meters[0].find_withtag("trail"))
@@ -244,7 +244,7 @@ class GuiTests(unittest.TestCase):
             self.assertIsNone(m.latest)
             m.rf_mode.set("PEP proxy (sample peak)")
             m.refresh_meters()
-            self.assertEqual(m.meters[0].reading.readout,"1.080 kW")
+            self.assertEqual(m.meters[0].reading.readout,"1080 W")
 
     def test_rag_fade_layout_uses_gradient_and_offline_blank(self):
         from analogue_meters import rag_color, make_reading

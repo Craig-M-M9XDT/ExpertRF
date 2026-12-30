@@ -7,6 +7,8 @@ from dataclasses import dataclass
 import math
 import tkinter as tk
 from platform_ui import ui_font
+from meter_scales import (ANTENNA_SWR, ATU_SWR, PA_AMPS, PA_AMPS_2K, PA_VOLTS,
+                          power_face, temperature_face)
 from meter_appearance import COLOUR_SLOTS, mix, high_contrast
 from meter_surface import render_surface, draw_scale, dial_point, BACKGROUND
 
@@ -63,30 +65,13 @@ def make_reading(title, ticks, value, unit="", decimals=0, *, missing="No readin
     return MeterReading(title, ticks, value, f"{value:.{decimals}f}{suffix}", note)
 
 
-RF_SCALES_2K = {
-    "L": (0, 150, 300, 450, 600),
-    "M": (0, 300, 600, 900, 1200),
-    "H": (0, 600, 1200, 1800, 2400),
-}
-
-
 def rf_reading(status, watts, title="RF OUTPUT", missing="No reading"):
-    """Choose the face from the reported power level, independently of RF mode."""
-    model = status[0] if status else ""
-    if model == "1K-FA":
-        if status[1] == "Standby":
-            return make_reading(title.replace("OUTPUT", "DRIVE"), (0,50,100,150,200),
-                                watts, "W", 1, missing=missing)
-        maximum = 1200 if status[5] == "H" else 600
-        return make_reading(title, tuple(maximum*i//4 for i in range(5)),
-                            watts, "W", 1, missing=missing)
-    if model in ("1.0K-Taurus", "1.0K-Taurus?"):
-        return make_reading(title, (0,250,500,750,1000), watts, "W", missing=missing)
-    if model == "2K-FA" and status[5] in RF_SCALES_2K:
-        return make_reading(title, RF_SCALES_2K[status[5]], watts, "W", missing=missing)
-    ticks = (0, .5, 1, 1.5) if model in ("1.3K-FA", "1.5K-FA", "1.5K-Taurus") else (0, .5, 1, 1.5, 2)
-    value = number(watts)
-    return make_reading(title, ticks, value/1000 if value is not None else None, "kW", 3, missing=missing)
+    """Instant, average, sample peak and trail all use watts."""
+    face = power_face(status)
+    if face.drive:
+        title = title.replace("OUTPUT", "DRIVE")
+    decimals = 1 if status and status[0] == "1K-FA" else 0
+    return make_reading(title, face.ticks, watts, "W", decimals, missing=missing)
 
 
 def meter_readings(status, temperature_scale="As reported"):
@@ -94,15 +79,9 @@ def meter_readings(status, temperature_scale="As reported"):
     tx = bool(status and status[2] == "TX")
     unavailable = "Offline" if not status else "No reading"
     no_rf = unavailable if not status or tx else "RX • no RF reading"
-    if temperature_scale == "°C":
-        temp_ticks, temp_unit = (0, 25, 50, 75, 100), "°C"
-    elif temperature_scale == "°F":
-        temp_ticks, temp_unit = (0, 50, 100, 150, 200, 250), "°F"
-    else:
-        temp_ticks, temp_unit = (0, 50, 100, 150, 200), "°"
-    legacy = bool(status and status[0] == "1K-FA")
-    if legacy:
-        temp_ticks, temp_unit = (0,25,50,75,100), "°C"
+    model = status[0] if status else ""
+    legacy = model == "1K-FA"
+    temp_ticks, temp_unit = temperature_face(model, temperature_scale)
     temperature = status[14] if status else None
     voltage = number(status[12]) if status else None
     current = number(status[13]) if status else None
@@ -113,16 +92,18 @@ def meter_readings(status, temperature_scale="As reported"):
         current = current if current else None
     return (
         rf_reading(status, status[4] if status else None, missing=unavailable),
-        make_reading("SWR (STANDBY)" if legacy else "ATU SWR", (1, 2, 3, 4, 5), status[10] if tx else None,
+        make_reading("SWR (STANDBY)" if legacy else "ATU SWR",
+                     ANTENNA_SWR if legacy else ATU_SWR,
+                     status[10] if tx and (not legacy or status[1] == "Standby") else None,
                      "", 2, missing=no_rf, minimum=1),
-        make_reading("PA VOLTAGE", (0, 15, 30, 45, 60), voltage,
+        make_reading("PA VOLTAGE", PA_VOLTS, voltage,
                      "V", 1, missing=no_rf),
-        make_reading("PA CURRENT", (0, 25, 50, 75, 100), current,
+        make_reading("PA CURRENT", PA_AMPS_2K if model == "2K-FA" else PA_AMPS, current,
                      "A", 1, missing=no_rf),
         # Legacy field 11 is RF gain, never antenna SWR.
-        make_reading("ANTENNA SWR", (1, 2, 3, 4, 5), status[11] if tx and not legacy else None,
+        make_reading("ANTENNA SWR", ANTENNA_SWR, status[11] if tx and not legacy else None,
                      "", 2, missing="Not reported by original 1K-FA" if legacy else no_rf, minimum=1),
-        make_reading("TEMPERATURE", temp_ticks, temperature, temp_unit,
+        make_reading("UPPER SINK" if model == "2K-FA" else "TEMPERATURE", temp_ticks, temperature, temp_unit,
                      0, missing=unavailable, minimum=None),
     )
 
@@ -306,7 +287,7 @@ class AnalogueMeter(tk.Canvas):
         self.create_text(12, top, anchor="w", text=self.reading.title,
                          fill=ink, font=ui_font(9, bold=True))
         self.create_text(w-12, top, anchor="e", text=self.reading.readout,
-                         fill=self.accent if self.reading.value is not None else muted,
+                         fill=AMBER if self.reading.note == "Outside scale" else self.accent if self.reading.value is not None else muted,
                          font=ui_font(14, mono=True, bold=True), tags="readout")
         left, width = 14, max(1, w-28)
         y0 = max(top+12, int(h*.47))
@@ -315,17 +296,24 @@ class AnalogueMeter(tk.Canvas):
         self.create_rectangle(left, y0, left+width, y1,
                               outline="", fill=mix(self.face, ink, .16), tags="swr-track")
         if self.position is not None:
+            color = AMBER if self.reading.note == "Outside scale" else self.accent
             self.compact_fill = self.create_rectangle(left, y0, left, y1, outline="",
-                                                      fill=self.accent, tags="swr-fill")
+                                                      fill=color, tags="swr-fill")
             self.marker = self.create_line(0,0,0,0, width=2, fill=ink, tags="needle")
             self.peak_line = self.create_line(0,0,0,0, width=2, fill=self.drag_color, tags="trail")
-        if h >= 59:
-            self.create_text(left, y1+3, text="1", anchor="nw", fill=muted, font=ui_font(8))
-            self.create_text(left+width, y1+3, text="5", anchor="ne", fill=muted, font=ui_font(8))
-            if self.reading.note:
-                self.create_text(w/2, y1+3, text=self.reading.note, anchor="n",
-                                 fill=AMBER if self.reading.note == "Outside scale" else muted,
-                                 font=ui_font(8))
+        ticks = self.reading.ticks
+        for tick in ticks:
+            x = left + width * scaled_fraction(tick, ticks[0], ticks[-1])
+            self.create_line(x, y1, x, y1+3, fill=muted, tags="swr-tick")
+            edge = tick in (ticks[0], ticks[-1])
+            if h >= 59 and (edge or (not self.reading.note and width >= 210)):
+                anchor = "nw" if tick == ticks[0] else "ne" if tick == ticks[-1] else "n"
+                self.create_text(x, y1+3, text=f"{tick:g}", anchor=anchor,
+                                 fill=muted, font=ui_font(8), tags="swr-label")
+        if h >= 59 and self.reading.note:
+            self.create_text(w/2, y1+3, text=self.reading.note, anchor="n",
+                             fill=AMBER if self.reading.note == "Outside scale" else muted,
+                             font=ui_font(8))
 
     def _paint(self):
         f = self.position

@@ -18,6 +18,7 @@ import time
 from amp_connection import COMMANDS, REQUEST, LOCAL_NETWORKS
 from dual_amp import AMPS, DUAL_MODELS, MAX_AGE, paired_fields, pair_summary
 from remote_auth import PasswordLogin
+from meter_scales import display_status, power_face, remote_ranges
 from remote_digest import DigestAccount, DigestLogin
 from station_recovery import RECOVERY_ACTIONS
 
@@ -194,7 +195,13 @@ class RemoteHub:
             if (cap and cap.status == s[:16] and cap.monotonic <= link.sample.stamp
                     and now-cap.monotonic <= MAX_AGE and s[0] in DUAL_MODELS):
                 raw[r] = (cap.monotonic, cap.frame)
-            amps[r] = dict(zip(FIELDS, s))
+            displayed = display_status(s, cap, link.sample.stamp)
+            amps[r] = dict(zip(FIELDS, displayed))
+            face = power_face(s)
+            appearance = getattr(getattr(station, "monitor", None), "appearance", None)
+            ranges, unit = remote_ranges(s[0], getattr(appearance, "temp_scale", "As reported"))
+            amps[r].update(level_label=face.level, rf_scale_w=face.watts,
+                           meter_ranges=ranges, temperature_unit=unit)
             amps[r]["age_ms"] = round(max(0, now-link.sample.stamp)*1000)
         total = delta = None
         pair_note = "Independent mode"

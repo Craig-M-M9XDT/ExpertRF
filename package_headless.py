@@ -5,7 +5,7 @@ import subprocess
 import sys
 import zipfile
 
-FILES="ampsuite_headless.py headless_station.py station_recovery.py station_discovery.py telemetry_cadence.py amp_connection.py dual_amp.py legacy_protocol.py legacy_wire.py app_version.py status_diagnostics.py platform_ui.py remote_gateway.py remote_auth.py remote_digest.py remote_preferences.py remote_dashboard.py LICENSE docs/HEADLESS-README.md docs/ampsuite-headless.service".split()
+FILES="ampsuite_headless.py headless_station.py station_recovery.py station_discovery.py telemetry_cadence.py amp_connection.py meter_scales.py dual_amp.py legacy_protocol.py legacy_wire.py app_version.py status_diagnostics.py platform_ui.py remote_gateway.py remote_auth.py remote_digest.py remote_preferences.py remote_dashboard.py LICENSE docs/HEADLESS-README.md docs/ampsuite-headless.service".split()
 def main():
     out=Path("headless-package")
     out.mkdir(exist_ok=True)

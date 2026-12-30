@@ -14,6 +14,7 @@ from band_order import segment_key
 from analogue_meters import AnalogueMeter, meter_readings, DEMO_STATUS, rf_reading
 from platform_ui import serial_field, ui_font
 from meter_samples import MeterSamples
+from meter_scales import LEVELS, display_status, level_labels, power_face, temperature_face
 from display_updates import DisplayUpdates
 from status_diagnostics import StatusHistory, meanings
 from amp_menu import AmpMenu
@@ -454,7 +455,17 @@ class Monitor:
             widget.grid(row=row, column=1, sticky="w", pady=4)
         self.demo_button = ttk.Checkbutton(options, text="Preview meters (offline only)",
                                            variable=self.meter_demo, command=self.refresh_meters)
-        self.demo_button.grid(row=5, column=0, columnspan=2, sticky="w", pady=5)
+        self.demo_button.grid(row=5, column=0, sticky="w", padx=(0, 12), pady=5)
+        preview = ttk.Frame(options)
+        preview.grid(row=5, column=1, sticky="w")
+        self.demo_model = ttk.Combobox(preview, values=tuple(LEVELS), state="readonly", width=14)
+        self.demo_model.set(DEMO_STATUS[0])
+        self.demo_model.pack(side="left")
+        self.demo_level = ttk.Combobox(preview, state="readonly", width=7)
+        self.demo_level.pack(side="left", padx=5)
+        self.set_demo_levels()
+        self.demo_model.bind("<<ComboboxSelected>>", self.set_demo_levels)
+        self.demo_level.bind("<<ComboboxSelected>>", self.refresh_meters)
         ttk.Button(options, text="Colours, background and needle drag…",
                    command=self.open_appearance).grid(row=6, column=0, columnspan=2, sticky="w", pady=4)
         lights = ttk.Frame(options)
@@ -471,7 +482,8 @@ class Monitor:
         ttk.Label(options, text="AVG and sample peak use the last three seconds of TX telemetry. "
                   "PEP proxy is not measured RF PEP.", style="Small.TLabel",
                   wraplength=640).grid(row=9, column=0, columnspan=2, sticky="w", pady=4)
-        ttk.Label(options, text="Return after TX affects only the needles and bars. Instant motion disables the return effect.",
+        ttk.Label(options, text="Select the unit shown on the amplifier. As reported shows the raw number. "
+                  "Original 1K-FA readings are always shown in °C.",
                   style="Small.TLabel", wraplength=640).grid(row=10, column=0, columnspan=2, sticky="w", pady=4)
 
         # Live page: only measurements and operator controls.
@@ -483,6 +495,9 @@ class Monitor:
         self.meter_status.pack(side="left")
         self.stats_label = ttk.Label(meter_tools, text="AVG —   •   Sample peak —")
         self.stats_label.pack(side="right")
+        self.sink_temperatures = ttk.Label(meter_tools, text="", style="Small.TLabel")
+        self.sink_temperatures.pack(side="left", padx=12)
+        self.extra_temps = ()
         meter_grid = self.meter_grid = ttk.Frame(self.front_panel)
         meter_grid.pack(fill="both", expand=True)
         self.meters = []
@@ -1114,6 +1129,14 @@ class Monitor:
         delay = max(1, int((self.next_frame-time.perf_counter()) * 1000))
         self.animation = self.panel.after(delay, self.animate)
 
+    def set_demo_levels(self, event=None):
+        model = self.demo_model.get()
+        self.demo_codes = {label: code for code, label in level_labels(model).items()}
+        self.demo_level.configure(values=tuple(self.demo_codes))
+        self.demo_level.current(len(self.demo_codes)-1)
+        if event is not None:
+            self.refresh_meters()
+
     def refresh_meters(self, *_, readings=None):
         now = time.monotonic()
         connected = "amp" in self.feeds or self.endpoint is not None
@@ -1122,6 +1145,8 @@ class Monitor:
                 self.meter_demo.set(False)
         self.ui_updates.enabled(self.demo_button, not (connected or self.latest))
         demo = self.meter_demo.get() and not connected and self.latest is None
+        self.ui_updates.enabled(self.demo_model, demo)
+        self.ui_updates.enabled(self.demo_level, demo)
         source = self.latest
         if demo:
             if self.demo_start is None:
@@ -1129,25 +1154,41 @@ class Monitor:
             # Offline preview stays out of the live sample history and controls.
             wave = math.sin((now-self.demo_start)*2.4)
             source = list(DEMO_STATUS)
-            source[4] = str(round(730 + 340*wave))
+            source[0], source[5] = self.demo_model.get(), self.demo_codes[self.demo_level.get()]
+            face = power_face(source)
+            source[4] = str(round(face.watts * (.49 + .22*wave)))
             source[10] = 1.28+.18*wave
             source[11] = 1.55+.25*wave
-            source[12:15] = (48.1+2*wave, 24+10*wave, 42+5*wave)
+            voltage = {"LOW": 32, "HALF": 30, "MID": 38, "FULL": 44, "MAX": 48}[face.level]
+            if source[0] == "2K-FA":
+                voltage = {"L": 30, "M": 35, "H": 48}[source[5]]
+            temp = 42+5*wave
+            if self.temp_scale.get() == "°F" and source[0] != LEGACY_MODEL:
+                temp = temp*1.8 + 32
+            current = float(source[4]) / (voltage*.65)
+            source[12:15] = (voltage+wave, current, temp)
             self.demo_due = now + POLL_INTERVAL
         else:
             self.demo_start = self.demo_due = None
         if demo:
-            caption, color = "DEMO • Simulated readings (offline)", "#FFB84D"
+            caption = f"DEMO • {source[0]}  /  {face.level}  /  0–{face.watts} W"
+            color = "#FFB84D"
         elif source:
             caption = f"{source[0]}  /  {source[1]}  /  {source[2]}"
             color = "#FF4D4D" if source[2] == "TX" else "#4DD87A"
         else:
             caption, color = ("WAITING FOR STATUS" if connected else "AMPLIFIER OFFLINE"), "#8EA8C0"
         self.ui_updates.configure(self.meter_status, text=caption, foreground=color)
+        extra = ""
+        if source and source[0] == "2K-FA" and self.extra_temps and not demo:
+            unit = temperature_face(source[0], self.temp_scale.get())[1]
+            low, combiner = (f"{int(v)}{unit}" if v.isdecimal() else "—" for v in self.extra_temps)
+            extra = f"Lower sink {low}   •   Combiner {combiner}"
+        self.ui_updates.configure(self.sink_temperatures, text=extra)
         readings = list(meter_readings(source, self.temp_scale.get()) if demo or readings is None else readings)
         if demo:
-            avg, peak = 675.0, 1080.0
-            peaks = [1.08, 1.48, 51, 35, 1.88, 48]
+            avg, peak = round(face.watts*.45), round(face.watts*.72)
+            peaks = [peak, 1.48, voltage+1, peak/(voltage*.65), 1.88, temp+2]
         else:
             avg, peak = self.samples.values(now)
             peaks = self.samples.peaks(now)
@@ -1161,12 +1202,12 @@ class Monitor:
         fps = FRAME_RATES[self.appearance.motion]
         duration = RETURN_TIMES[self.appearance.return_time]
         previous = self.motion_context
-        context = (demo, tuple(source[:3]), source[-1], self.temp_scale.get(), mode, duration) if source else None
-        smooth = bool(fps and source and source[-1] == "N / N" and context == previous)
+        context = (demo, tuple(source[:3]), source[15], self.temp_scale.get(), mode, duration, source[3], source[5]) if source else None
+        smooth = bool(fps and source and source[15] == "N / N" and context == previous)
         # Only a genuine TX → RX transition starts the return. Repeated RX
         # frames keep it running. A new TX, alarm or disconnect cancels it.
         dropping = (fps and source and previous and not demo and not previous[0]
-                    and source[0] == previous[1][0] and source[-1] == previous[2] == "N / N"
+                    and source[0] == previous[1][0] and source[15] == previous[2] == "N / N"
                     and previous[1][2] == "TX" and source[2] == "RX")
         self.motion_context = context
         clock = time.perf_counter()
@@ -1188,6 +1229,10 @@ class Monitor:
         readings = meter_readings(data, self.temp_scale.get())
         self.samples.add(data, readings, stamp)
         self.latest = data
+        self.extra_temps = ()
+        if data and data[0] == "2K-FA" and observed_at is not None and self.status_history:
+            capture = self.status_history.capture_at(stamp, data)
+            self.extra_temps = display_status(data, capture, stamp)[16:18]
         if data is not None and self.endpoint is not None and "amp" in self.feeds:
             eligible = self.endpoint.transport == "USB" and data[0] in USB_WAKE_MODELS
             self.wake_endpoint = self.endpoint if eligible else None
@@ -1211,10 +1256,8 @@ class Monitor:
             val = data[i] if data else EMPTY
             if i == 10 and data:
                 val = self.meters[1].reading.readout
-            if i == 5 and legacy:
-                val = {"H": "FULL", "L": "HALF"}.get(val,val)
-            if i == 5 and data and data[0] == "2K-FA":
-                val = {"H": "MAX", "M": "MID", "L": "LOW"}.get(val, val)
+            if i == 5 and data:
+                val = power_face(data).level
             if i == 7 and panel_tune_case(data):
                 val += "t"
             color = "#00B4D8"

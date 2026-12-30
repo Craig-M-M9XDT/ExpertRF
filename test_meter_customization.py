@@ -81,9 +81,9 @@ class SampleTests(unittest.TestCase):
             raw[4]=str(watts)
             hist.add(raw,meter_readings(raw),stamp)
         self.assertEqual(hist.values(2),(300,500))
-        self.assertEqual(hist.peaks(2)[0],.5)
+        self.assertEqual(hist.peaks(2)[0],500)
         self.assertEqual(hist.values(3.1),(400,500))
-        self.assertEqual(hist.peaks(3.1)[0],.3)
+        self.assertEqual(hist.peaks(3.1)[0],300)
         self.assertEqual(hist.values(6),(None,None))
 
     def test_rx_and_disconnect_clear_transmit_samples(self):
