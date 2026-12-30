@@ -138,3 +138,65 @@ class QueuedLoginTests(unittest.TestCase):
         t.join(5)
         self.assertEqual(result, [401])
         self.assertFalse(station.bench.ports["A"].keys)
+
+
+class ModelBoundaryTests(unittest.TestCase):
+    def test_live_browser_and_raw_tcp_across_status_formats(self):
+        import threading
+        import time
+        from amp_connection import Endpoint, parse_status
+        from remote_gateway import RemoteHub
+        from remote_single import SingleStation
+        from status_diagnostics import StatusHistory
+        from test_status_frame_matrix import EXPECTED, modern_formats, fixture
+
+        for wire, extended in modern_formats():
+            with self.subTest(model=wire, extended=extended):
+                frame = fixture(wire, extended)
+                status = parse_status(frame)
+                history = StatusHistory("simulation")
+                history.record(frame, status)
+                feed = dict(thread=threading.current_thread(), stop=threading.Event(),
+                            established=True, stamp=time.monotonic())
+                monitor = SimpleNamespace(feeds={"amp": feed}, endpoint=Endpoint("USB", "TEST"),
+                    latest=status, status_history=history, pending=None, menu=None, tune_lit=False)
+                station = SingleStation(monitor)
+                station.sync()
+                hub = RemoteHub()
+                hub.set_controls(True, True)
+                hub.tick(station)
+                data = hub.read()
+                self.assertEqual(data["amplifiers"]["A"]["model"], EXPECTED[wire])
+                self.assertIsNone(data["amplifiers"]["B"])
+                if wire in ("13K", "15K", "20K"):
+                    self.assertIn("input", data["allowed"]["A"])
+                    self.assertIn("input", data["raw_allowed"]["A"])
+                    self.assertEqual(hub.raw_status("A"), frame)
+                else:
+                    self.assertFalse(data["allowed"]["A"])
+                    self.assertFalse(data["raw_allowed"]["A"])
+                    self.assertIsNone(hub.raw_status("A"))
+                    self.assertFalse(data["control_enabled"])
+                    self.assertIn("monitor only", data["control_note"].lower())
+                    hub.set_controls(False)
+                    hub.tick(station)
+                    self.assertIn("monitor only", hub.read()["control_note"].lower())
+                    hub.set_controls(True, True)
+                feed["stamp"] -= 10
+                station.sync()
+                hub.tick(station)
+                self.assertIsNone(hub.read()["amplifiers"]["A"])
+                self.assertFalse(hub.read()["allowed"]["A"])
+                self.assertIsNone(hub.raw_status("A"))
+                hub.close()
+
+
+class CandidateBundleTests(unittest.TestCase):
+    def test_instructions_are_available_at_archive_root(self):
+        from package_v52 import copy_guides, DOCS
+        with TemporaryDirectory() as out:
+            root = Path(out)
+            copy_guides(root)
+            for source in DOCS:
+                self.assertEqual((root / Path(source).name).read_bytes(), Path(source).read_bytes())
+            self.assertTrue((root / "REMOTE-PREVIEW.md").is_file())

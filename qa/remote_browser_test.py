@@ -4,7 +4,7 @@ import shutil
 import sys
 from unittest.mock import patch
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from live_amp import Monitor
@@ -59,13 +59,13 @@ def exercise(browser, digest):
         assert not page.locator(".card:visible button:enabled").count()
         case.arm()
         page.locator(".card:visible button", has_text="Input").click()
-        page.wait_for_function("document.getElementById('message').textContent.includes('Confirmed')")
+        expect(page.locator("#message")).to_have_text("Confirmed")
         assert case.port.keys == [1]
         online()
         case.change(lambda: case.hub.set_controls(False))
-        page.wait_for_function("!document.querySelector('.card .keys button:enabled')")
+        expect(page.locator(".card .keys button:enabled")).to_have_count(0)
         page.click("#logout")
-        page.wait_for_function("document.getElementById('message').textContent.startsWith('Disconnected.')")
+        expect(page.locator("#message")).to_contain_text("Disconnected.")
         assert page.locator("#cards").is_hidden()
         if digest:
             case.wait(lambda: not case.gateway.login.session.sessions)
@@ -74,7 +74,7 @@ def exercise(browser, digest):
         else:
             enter_token()
         case.change(lambda: Monitor.stop_feed(case.monitor, "amp"))
-        page.wait_for_function("document.getElementById('connection').textContent==='AMP OFFLINE'")
+        expect(page.locator("#connection")).to_have_text("AMP OFFLINE")
         assert not page.locator(".card:visible button:enabled").count()
         assert case.port.keys == [1]
         assert not errors, errors

@@ -31,6 +31,11 @@ def verify_mac(app, arch):
     return exe
 
 
+def copy_guides(package):
+    for source in DOCS:
+        shutil.copy2(source, package / Path(source).name)
+
+
 def main():
     assert VERSION == "5.2.0-rc1"
     machine = platform.machine().lower()
@@ -67,8 +72,7 @@ def main():
     extracted = Path("release-extracted")
     for p in (package, out, extracted):
         p.mkdir()
-    for name in DOCS:
-        shutil.copy2(name, package / name)
+    copy_guides(package)
     (package / "BUILD-INFO.txt").write_text(
         f"AmpSuite {VERSION}\nTarget: {label}\nSource: {os.environ.get('GITHUB_SHA', 'local')}\n"
         f"Build OS: {platform.platform()}\n", encoding="utf-8")

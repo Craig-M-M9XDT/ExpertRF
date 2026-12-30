@@ -132,11 +132,14 @@ class SingleStation:
                      "set":screen.set_lit,"tune":screen.tune_lit}} if screen else {}
 
     def control_reason(self):
-        if not self.current(): return "Waiting for fresh amplifier status"
+        status = self.current().get("A")
+        if not status: return "Waiting for fresh amplifier status"
+        if status[0] not in DUAL_MODELS:
+            return "Monitor only • remote keys are unavailable for this model"
         if self.monitor.menu is not None: return "Close the local Amp menu to use browser keys"
         if self.monitor.pending: return "A key is already pending"
         if self.monitor.tune_lit: return "TUNE active • keys paused"
-        if self.current()["A"][2]!="RX": return "Return to RX to use controls"
+        if status[2]!="RX": return "Return to RX to use controls"
         return ""
 
     def enabled(self, target, action, current=None):

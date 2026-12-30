@@ -202,11 +202,15 @@ class RemoteHub:
             pair_note,total,delta = pair_summary(states.get("A"), states.get("B"))
             if total is not None and abs(station.links["A"].sample.stamp-station.links["B"].sample.stamp)>.6:
                 total=delta=None
+        single = bool(getattr(station, "single", False))
+        supported = not single or ("A" in states and states["A"][0] in DUAL_MODELS)
+        note = ("Enable Allow remote control in AmpSuite on the station computer"
+                if supported and not self.control else getattr(station, "control_reason", lambda: "")())
         data = {"api": 1, "revision": self.revision, "simulation": bool(simulated),
-                "paired": station.paired, "single": bool(getattr(station,"single",False)), "control_enabled": self.control,
+                "paired": station.paired, "single": single, "control_enabled": self.control and supported,
                 "amplifiers": amps, "allowed": controls, "raw_allowed": raw_controls,
                 "lifecycle":lifecycle,"lcd":lcd,"lcd_supported":hasattr(station,"browser_lcd"),"menu_enabled":bool(getattr(station,"menu_enabled",False)),
-                "control_note":("Enable Allow remote control in AmpSuite on the station computer" if not self.control else getattr(station,"control_reason",lambda:"")()),
+                "control_note":note,
                 "pair": {"note": pair_note, "reported_sum_w": total, "difference_w": delta}}
         with self.lock:
             self.published = (now, data)
