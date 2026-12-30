@@ -23,7 +23,7 @@ input{min-width:170px;flex:1}button{cursor:pointer;font-weight:600}button:hover:
 .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:16px 0}
 .metric{background:#1b3042;border-radius:7px;padding:9px;min-width:0}
 .metric span{font-size:11px;display:block;color:#a7bdcf}.metric strong{display:block;margin-top:4px;overflow-wrap:anywhere;font-size:15px}
-.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.keys button{padding:9px 4px;font-size:13px}
+.lcd{margin-top:12px;padding:10px;background:#07141c;color:#a7eaf3;border:1px solid #315668;border-radius:8px;font:clamp(8px,2vw,13px) monospace;line-height:1.45;white-space:pre;overflow:auto}.lcd mark{background:#54e2f2;color:#071720}.key-note{color:#ffc568;font-size:12px;min-height:18px;margin:8px 0}.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.keys button{padding:9px 4px;font-size:13px}
 #pair{margin-top:16px;background:#172638;border:1px solid #2e475a;border-radius:10px;padding:15px}
 #pairNote{margin:8px 0}.warning{color:#ffc568}
 footer{color:#a8bacb;font-size:12px;margin-top:18px}
@@ -33,11 +33,12 @@ footer{color:#a8bacb;font-size:12px;margin-top:18px}
 <div id="message" role="status">Enter the temporary access token displayed in AmpSuite.</div>
 <div id="cards"></div>
 <section id="pair"><h2>Station</h2><div id="pairNote">No connection</div><button id="both" disabled>Standby both</button></section>
-<footer>Private LAN or VPN only. Reported telemetry is not measured external combiner output. No RF keying, tuning or firmware commands are available. Station power actions require separate local authorization and authenticated login. HTTP is not encrypted; use an encrypted VPN for remote access.</footer>
+<footer>Private LAN or VPN only. Menu keys require separately saved local authorization. Reported telemetry is not measured external combiner output. No RF keying, tuning or firmware commands are available. Station power actions require separate local authorization and authenticated login. HTTP is not encrypted; use an encrypted VPN for remote access.</footer>
 <script>
 const q=id=>document.getElementById(id);
 const fields=[["Band","band"],["TX antenna","antenna"],["Input","input"],["Level","level"],["ATU SWR","atu_swr"],["Antenna SWR","antenna_swr"],["ATU","atu"],["Bank","bank"],["PA volts","voltage"],["PA amps","current"],["Heatsink °C","heatsink"],["Warn / alarm","warning_alarm"],["Lower sink °C","lower_heatsink"],["Combiner °C","internal_combiner"],["RX antenna","rx_antenna"]];
 const actions=[["Standby","standby"],["Operate","operate"],["Level","power"],["Input","input"],["Antenna","antenna"],["Display","display"],["Light on","light_on"],["Light off","light_off"]];
+const menuActions=[["CAT","cat"],["◀ Prev","left"],["SET","set"],["Next ▶","right"]];
 const lifecycleActions=[["Connect USB","connect"],["Power on","power_on"],["Power off","power_off"]];
 const cards={};
 for(const role of ["A","B"]){
@@ -46,12 +47,19 @@ for(const role of ["A","B"]){
  const metrics={},buttons={};
  for(const [label,key] of fields){const d=document.createElement("div");d.className="metric";const t=document.createElement("span");t.textContent=label;const v=document.createElement("strong");v.textContent="—";d.append(t,v);c.querySelector(".metrics").append(d);metrics[key]=v;}
  for(const [label,key] of actions){const b=document.createElement("button");b.textContent=label;b.disabled=true;b.onclick=()=>send(role,key);c.querySelector(".keys").append(b);buttons[key]=b;}
+ const keyNote=document.createElement("p");keyNote.className="key-note";c.append(keyNote);
+ const menu=document.createElement("section");menu.hidden=true;
+ const lcd=document.createElement("div");lcd.className="lcd";menu.append(lcd);
+ const menuKeys=document.createElement("div");menuKeys.className="keys";menu.append(menuKeys);
+ const menuButtons={};
+ for(const [label,key] of menuActions){const b=document.createElement("button");b.textContent=label;b.disabled=true;b.onclick=()=>send(role,key);menuKeys.append(b);menuButtons[key]=b;}
+ c.append(menu);
  const recovery=document.createElement("section");recovery.hidden=true;
  const recoveryNote=document.createElement("p");recoveryNote.className="muted";recovery.append(recoveryNote);
  const recoveryKeys=document.createElement("div");recoveryKeys.className="keys";recovery.append(recoveryKeys);
  const recoveryButtons={};
  for(const [label,key] of lifecycleActions){const b=document.createElement("button");b.textContent=label;b.disabled=true;b.onclick=()=>send(role,key,true);recoveryKeys.append(b);recoveryButtons[key]=b;}
- c.append(recovery);cards[role]={c,metrics,buttons,recovery,recoveryNote,recoveryButtons};q("cards").append(c);
+ c.append(recovery);cards[role]={c,metrics,buttons,keyNote,menu,lcd,menuButtons,recovery,recoveryNote,recoveryButtons};q("cards").append(c);
 }
 let token="",state=null,epoch=0,busy=false,accountMode=null,digestMode=false;
 const enc=new TextEncoder();
@@ -120,7 +128,25 @@ function render(s){
   c.querySelector(".fill").style.width=limit&&a?.rx_tx==="TX"?Math.min(100,Math.max(0,Number(a.watts)/limit*100))+"%":"0%";
   for(const [,key] of fields)metrics[key].textContent=a?.[key]??"—";
   for(const [,key] of actions)buttons[key].disabled=busy||!s?.allowed?.[role]?.includes(key);
-  const rec=s?.lifecycle?.[role],card=cards[role];
+  const rec=s?.lifecycle?.[role],card=cards[role],screen=s?.lcd?.[role];
+  card.keyNote.textContent=s?.control_note||"";
+  card.menu.hidden=!(s?.lcd_supported&&role==="A");
+  const lcdSignature=JSON.stringify(screen||null);
+  if(lcdSignature!==card.lcdSignature){
+   card.lcdSignature=lcdSignature;
+   card.lcd.replaceChildren();
+   if(screen){
+   for(let row=0;row<screen.lines.length;row++){
+    const line=screen.lines[row],high=screen.highlights.filter(x=>x[0]===row);
+    for(let col=0;col<line.length;col++){
+     if(high.some(x=>col>=x[1]&&col<x[2])){const mark=document.createElement("mark");mark.textContent=line[col];card.lcd.append(mark);}
+     else card.lcd.append(document.createTextNode(line[col]));
+    }
+    if(row<screen.lines.length-1)card.lcd.append(document.createTextNode("\n"));
+   }
+   }else card.lcd.textContent="Waiting for validated amplifier LCD…";
+  }
+  for(const [,key] of menuActions)card.menuButtons[key].disabled=busy||!s?.allowed?.[role]?.includes(key);
   card.recovery.hidden=!rec;
   card.recoveryNote.textContent=rec?rec.model+" • "+(rec.usb_present?"USB present":"USB absent")+" • "+rec.note:"";
   for(const [,key] of lifecycleActions)card.recoveryButtons[key].disabled=busy||!rec?.actions?.includes(key);

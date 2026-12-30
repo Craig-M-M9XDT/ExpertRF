@@ -65,8 +65,9 @@ class TuneLight:
     A failed read is not evidence the lamp went out. Retry with backoff;
     never send a key or infer a lamp state from a key acknowledgement.
     """
-    def __init__(self, updates):
+    def __init__(self, updates, screens=None):
         self.updates = updates
+        self.screens = screens
         self.lit = None
         self.next_read = 0
 
@@ -77,6 +78,12 @@ class TuneLight:
     def screen_read(self, screen):
         now = time.monotonic()
         self.next_read = now + (.4 if screen is not None else 1.5)
+        if self.screens is not None:
+            # Bounded latest-frame mailbox; no additional serial LCD polling.
+            try: self.screens.get_nowait()
+            except queue.Empty: pass
+            try: self.screens.put_nowait((now,screen))
+            except queue.Full: pass
         if screen is None:
             if self.lit is not None:
                 self.lit = None
@@ -97,7 +104,7 @@ class TuneLight:
         self.screen_read(screen)
 
 
-def poll(stop, events, endpoint, controls, lights, status_trace=None, wake_model=None, endpoint_opener=None):
+def poll(stop, events, endpoint, controls, lights, status_trace=None, wake_model=None, endpoint_opener=None, screens=None):
     port = None
     try:
         if endpoint:
@@ -127,7 +134,7 @@ def poll(stop, events, endpoint, controls, lights, status_trace=None, wake_model
             if isinstance(port, LegacyPort):
                 port.stop = stop
         due = time.monotonic()
-        lamp = TuneLight(lights)
+        lamp = TuneLight(lights,screens)
         while not stop.is_set():
             if endpoint:
                 # Keep one serial owner. A click wakes the worker between polls.
@@ -156,6 +163,11 @@ def poll(stop, events, endpoint, controls, lights, status_trace=None, wake_model
                 if command:
                     action, argument, cancelled, expected, physical = command
                     completion = True
+                    if screens is not None:
+                        try: screens.get_nowait()
+                        except queue.Empty: pass
+                        screens.put_nowait((time.monotonic(),None))
+                        lamp.next_read=0
                     try:
                         if action == "remote":
                             value, note, ok = physical.perform("A",port)
@@ -782,14 +794,15 @@ class Monitor:
         # At most one pending key and one LCD read.
         stop, events, commands = threading.Event(), queue.SimpleQueue(), queue.Queue(maxsize=2)
         lights = queue.SimpleQueue()
+        screens = queue.Queue(1) if key == "amp" else None
         trace = None
         if key == "amp":
             self.status_history = (StatusHistory(endpoint.label)
                                    if endpoint and endpoint.transport in ("USB", "LAN") else None)
             trace = self.status_history
-        worker = threading.Thread(target=poll, args=(stop, events, endpoint, commands, lights, trace, wake_model, endpoint_opener), daemon=True)
+        worker = threading.Thread(target=poll, args=(stop, events, endpoint, commands, lights, trace, wake_model, endpoint_opener, screens), daemon=True)
         self.feeds[key] = {"stop": stop, "events": events, "commands": commands,
-                           "lights": lights, "stamp": time.monotonic(), "thread": worker,
+                           "lights": lights, "screens": screens, "lcd": None, "stamp": time.monotonic(), "thread": worker,
                            "established": False, "wake": wake_model is not None}
         worker.start()
 
@@ -1235,6 +1248,7 @@ class Monitor:
                     if isinstance(result[3],tuple):
                         op,ok = result[3]
                         op.outcomes["A"] = (ok,result[1])
+                        if hasattr(op,"note"): op.note=result[2]
                     action, self.pending = self.pending, None
                     self.control_note.configure(text=result[2])
                     if action in BACKLIGHT_KEYS:
@@ -1242,6 +1256,9 @@ class Monitor:
                     elif self.menu is not None and result[1] is not None:
                         self.menu.completed(result[2])
             if key == "amp":
+                if feed.get("screens") is not None:
+                    try: feed["lcd"]=feed["screens"].get_nowait()
+                    except queue.Empty: pass
                 while not feed["lights"].empty():
                     self.tune_lit, note = feed["lights"].get_nowait()
                     if note:

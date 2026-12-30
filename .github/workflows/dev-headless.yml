@@ -54,12 +54,12 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           python -c "import struct,platform; assert struct.calcsize('P') == 8 and platform.machine().lower() in ('amd64','x86_64')"
-          python -m PyInstaller --noconfirm --onefile --windowed --name M9XDT-AmpSuite-Remote-Test-6 --icon assets/AmpSuite.ico --hidden-import PIL.WebPImagePlugin --add-data "assets;assets" --add-data "firmware_index.json;." spe_firmware_editor.py
+          python -m PyInstaller --noconfirm --onefile --windowed --name M9XDT-AmpSuite-Remote-Test-7 --icon assets/AmpSuite.ico --hidden-import PIL.WebPImagePlugin --add-data "assets;assets" --add-data "firmware_index.json;." spe_firmware_editor.py
       - name: Verify packaged application and prepare test files
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $exe = Resolve-Path "dist/M9XDT-AmpSuite-Remote-Test-6.exe"
+          $exe = Resolve-Path "dist/M9XDT-AmpSuite-Remote-Test-7.exe"
           $p = Start-Process -FilePath $exe -ArgumentList "--gui-smoke-test" -PassThru
           if (!$p.WaitForExit(120000)) { $p.Kill(); throw "Packaged UI smoke test timed out" }
           if ($p.ExitCode -ne 0) { throw "Packaged UI smoke test exited $($p.ExitCode)" }
@@ -68,7 +68,7 @@ jobs:
           Copy-Item docs/REMOTE-PREVIEW.md, LICENSE package/
           "Development-only build; source commit: $env:GITHUB_SHA" | Set-Content package/BUILD-INFO.txt -Encoding ascii
           $bin = Get-FileHash -Algorithm SHA256 $exe
-          $bin.Hash.ToLower() + "  M9XDT-AmpSuite-Remote-Test-6.exe" | Set-Content package/SHA256SUMS.txt -Encoding ascii
+          $bin.Hash.ToLower() + "  M9XDT-AmpSuite-Remote-Test-7.exe" | Set-Content package/SHA256SUMS.txt -Encoding ascii
       - name: Verify executable resources and package checksum
         if: runner.os == 'Windows'
         shell: python
@@ -77,7 +77,7 @@ jobs:
           from pathlib import Path
           from hashlib import sha256
           import pefile
-          filename = "M9XDT-AmpSuite-Remote-Test-6.exe"
+          filename = "M9XDT-AmpSuite-Remote-Test-7.exe"
           package = Path("package")
           assert set(p.name for p in package.iterdir()) == {filename, "REMOTE-PREVIEW.md", "LICENSE", "BUILD-INFO.txt", "SHA256SUMS.txt"}
           assert (package / "SHA256SUMS.txt").read_text().split() == [sha256((package / filename).read_bytes()).hexdigest(), filename]
@@ -97,7 +97,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: AmpSuite-Remote-Test-6-Windows-x64
+          name: AmpSuite-Remote-Test-7-Windows-x64
           path: package/*
           if-no-files-found: error
           retention-days: 30

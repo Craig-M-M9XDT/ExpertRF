@@ -1,4 +1,4 @@
-# AmpSuite Remote — Test 6 development preview
+# AmpSuite Remote — Test 7 development preview
 
 Based on AmpSuite v5.1.1 and the dual-amplifier development branch
 `849ef99e8e07e545104e72a2ffad39df8f8da5e3`. No release or main changes.
@@ -90,6 +90,34 @@ verify the server. Use only an isolated trusted LAN or an encrypted
 VPN such as Tailscale. Never forward the ports to the Internet. Do not
 reuse an important password. The old HTTPS proof mode remains supported
 for existing accounts, but is not needed for new username/password setup.
+
+### Single Live amplifier — remembered ordinary controls (Test 7)
+
+With the enrolled amplifier connected, configure a browser username/password,
+then locally tick **Remember browser control for enrolled USB amplifier**.
+This restores ordinary authenticated browser keys after an explicit power
+cycle/reconnect or server restart, only after the same unique USB identity
+and model have fresh verified status. Uncheck to revoke. No saved permission
+applies to a different amplifier, duplicate USB identity, or LAN connection.
+The separately approved **Also permit SmartSDR TCP control from selected client IP**
+offers a second confirmation to remember that exact IP on the same enrolled
+amplifier; an IP change does not inherit the grant. Raw TCP remains unencrypted
+and has no login; never port-forward.
+
+In the single Live browser view, the LCD is the actual validated 8×40 text
+mirror with cursor highlights. Locally enable **Allow browser LCD menu keys**
+to make SET / CAT / Prev / Next available when the LCD is current and the
+amp is in RX. A changed/unavailable screen rejects the key. Close the local
+Amp menu before browser operation. No direct TUNE, bypass, firmware editor,
+protection override or automatic menu sequence is provided. A menu can
+change station configuration; confirm the physical screen and safe station
+configuration before changing settings.
+
+Single Live ordinary keys now follow the local Live panel policy, including
+a user-confirmed Operate request in Standby RX with the reported S/N SWR
+warning. Actual alarms still prohibit Operate, TX blocks keys, and power-off
+still requires clear Standby RX. Dual-amplifier behavior is unchanged.
+The browser now states why controls are unavailable.
 
 ### USB wake and automatic connection
 

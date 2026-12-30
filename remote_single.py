@@ -2,19 +2,71 @@
 
 Implements the narrow Station interface consumed by RemoteHub. Only the Tk
 owner reads the monitor's mutable state. The worker owns the physical port and
-executes the same fresh-status Operation used by the dual dashboard.
+executes a single-amplifier fresh-status operation.
 """
 from dataclasses import dataclass
 from pathlib import Path
 import queue
+import threading
 import time
-from dual_amp import Snapshot, Operation, MAX_AGE, dual_control_allowed, devices, match_usb, port_identity
+from dual_amp import Snapshot, MAX_AGE, DUAL_MODELS, dual_control_allowed, paired_fields, devices, match_usb, port_identity
 from remote_gateway import ACTIONS
 from remote_panel import RemotePanel
 from remote_preferences import load_settings, preferences_path
 from station_recovery import KnownAmp, Recovery
-from amp_connection import Endpoint, open_endpoint, read_status
+from amp_connection import Endpoint, open_endpoint, read_status, read_lcd, control_allowed, _press_once, MENU_KEYS
+from browser_grant import BrowserGrant
 
+
+
+MENU_ACTIONS=tuple(MENU_KEYS)
+
+def live_control_allowed(action,status):
+    """Use existing Live rules, not paired-amplifier interlocks."""
+    if not status or status[0] not in DUAL_MODELS:
+        return False
+    if action=="power_off":
+        return dual_control_allowed(action,status)
+    return action in (*ACTIONS,*MENU_ACTIONS) and control_allowed(action,status[:16])
+
+class LiveOperation:
+    """Exactly one worker/one confirmed key; no dual policy or retries."""
+    def __init__(self,link,action,status,expires=None,screen=None):
+        self.links={"A":link}
+        self.action,self.expected,self.screen=action,paired_fields(status),screen
+        self.expires=min(time.monotonic()+2.5,expires) if expires is not None else time.monotonic()+2.5
+        self.cancelled=threading.Event()
+        self.outcomes={}
+        self.note="Unconfirmed; inspect amplifier"
+    def abort(self):
+        self.cancelled.set()
+    def perform(self,role,port):
+        link=self.links[role]
+        action=self.action
+        # For a page-sensitive key, validate the physical screen just before
+        # the fresh RF/status preflight. Never send a blind menu key.
+        if action in MENU_ACTIONS:
+            try: screen=read_lcd(port)
+            except ValueError: screen=None
+            if screen is None or screen!=self.screen or screen.tune_lit:
+                before=read_status(port,link.history,extended=True)
+                return before,"LCD changed or unavailable • no key sent",False
+        before=read_status(port,link.history,extended=True)
+        if (self.cancelled.is_set() or link.stop.is_set() or time.monotonic()>=self.expires
+                or paired_fields(before)!=self.expected or not live_control_allowed(action,before)):
+            return before,"State changed • no key sent",False
+        _press_once(port,action)
+        if action=="power_off":
+            return None,"Power off acknowledged",True
+        after=read_status(port,link.history,extended=True)
+        if after[0]!=before[0]:
+            raise ValueError("Amplifier identity changed after key")
+        if action in ("operate","standby"):
+            ok=after[1].lower()==action
+            return after,after[1]+" confirmed" if ok else "Mode unconfirmed",ok
+        index={"antenna":7,"power":5,"input":6}.get(action)
+        ok=index is None or before[index]!=after[index]
+        return after,"Key acknowledged" if ok else "Key acknowledged; setting unchanged",ok
 
 @dataclass
 class LiveLink:
@@ -36,6 +88,7 @@ class SingleStation:
         self.monitor = monitor
         self.links = {}
         self.recovery = {}
+        self.menu_enabled=False
 
     def sync(self):
         m = self.monitor
@@ -66,14 +119,35 @@ class SingleStation:
             return {"A":link.sample.status}
         return {}
 
+    def lcd(self):
+        link=self.links.get("A")
+        record=link.feed.get("lcd") if link and self.monitor.feeds.get("amp") is link.feed else None
+        if record and time.monotonic()-record[0]<=1.2 and self.current():
+            return record[1]
+        return None
+
+    def browser_lcd(self):
+        screen=self.lcd()
+        return {"A":{"lines":screen.lines,"highlights":screen.highlights,
+                     "set":screen.set_lit,"tune":screen.tune_lit}} if screen else {}
+
+    def control_reason(self):
+        if not self.current(): return "Waiting for fresh amplifier status"
+        if self.monitor.menu is not None: return "Close the local Amp menu to use browser keys"
+        if self.monitor.pending: return "A key is already pending"
+        if self.monitor.tune_lit: return "TUNE active • keys paused"
+        if self.current()["A"][2]!="RX": return "Return to RX to use controls"
+        return ""
+
     def enabled(self, target, action, current=None):
         m = self.monitor
         states = self.current() if current is None else current
         link = self.links.get("A")
-        return bool(target == "A" and action in (*ACTIONS,"power_off") and link
+        return bool(target == "A" and action in (*ACTIONS,*MENU_ACTIONS,"power_off") and link
                     and m.feeds.get("amp") is link.feed and not m.pending
                     and m.menu is None and not m.tune_lit
-                    and dual_control_allowed(action,states.get("A")))
+                    and (action not in MENU_ACTIONS or (self.menu_enabled and self.lcd() is not None))
+                    and live_control_allowed(action,states.get("A")))
 
     def issue(self, target, action, *, expires=None):
         self.sync()
@@ -81,7 +155,7 @@ class SingleStation:
         if not self.enabled(target,action,states):
             raise ValueError("Live amplifier state changed or control unavailable")
         link = self.links["A"]
-        op = Operation("A",action,False,{"A":link},states,lambda _:False,expires)
+        op = LiveOperation(link,action,states["A"],expires,screen=self.lcd() if action in MENU_ACTIONS else None)
         try:
             # The existing worker recognises this special operation, rather
             # than bypassing its queue or opening another serial handle.
@@ -164,6 +238,11 @@ class SingleRemote:
         self.auto_start_pending=False
         self.retry_at=0.
         self.enrollment_path=preferences_path(True).with_name("live-enrolled-amp.json")
+        self.grant_path=self.enrollment_path.with_name("live-browser-grant.json")
+        self.grant=BrowserGrant.load(self.grant_path)
+        self.grant_scan_at=0.
+        self.grant_device=None
+        self.grant_feed=None
 
     def remote_start_guard(self):
         guard = getattr(self.monitor,"remote_server_guard",None)
@@ -182,6 +261,54 @@ class SingleRemote:
         if len([d for d in inventory if d.usb_id==matches[0].usb_id])!=1:
             raise ValueError("USB identity is ambiguous")
         KnownAmp.from_device(matches[0],status[0]).save(self.enrollment_path)
+
+    def grant_matches(self,force=False):
+        grant=self.grant
+        if not grant: return False
+        try:
+            m=self.monitor
+            state=self.station.current().get("A")
+            feed=m.feeds.get("amp")
+            if not state or state[0]!=grant.known.model or not m.endpoint or m.endpoint.transport!="USB":
+                return False
+            now=time.monotonic()
+            if force or self.grant_feed is not feed or now>=self.grant_scan_at:
+                self.grant_feed=feed
+                self.grant_scan_at=now+1.
+                self.grant_device=None
+                if KnownAmp.load(self.enrollment_path)!=grant.known: return False
+                self.grant_device=match_usb(grant.known.usb_id,devices())
+            return bool(self.grant_device and port_identity(self.grant_device.port)==port_identity(m.endpoint.address))
+        except (OSError,ImportError,ValueError):
+            return False
+
+    def save_browser_grant(self,menu=False):
+        known=KnownAmp.load(self.enrollment_path)
+        if not known: raise ValueError("Enroll the verified USB amplifier first")
+        previous=self.grant
+        self.grant=BrowserGrant(known,bool(menu),previous.raw_peer if previous and previous.known==known else "")
+        try:
+            if not self.grant_matches(force=True):
+                raise ValueError("Connect the enrolled USB amplifier and wait for valid status")
+            self.grant.save(self.grant_path)
+        except Exception:
+            self.grant=previous
+            raise
+
+    def save_raw_grant(self,peer):
+        if not self.grant: raise ValueError("Remember browser control first")
+        if peer and not self.grant_matches(force=True):
+            raise ValueError("Connect the verified enrolled amplifier first")
+        new=BrowserGrant(self.grant.known,self.grant.menu,peer)
+        if not peer:
+            self.grant=new  # fail closed for the running server even on disk error
+        new.save(self.grant_path)
+        self.grant=new
+
+    def revoke_browser_grant(self):
+        self.grant=None
+        self.station.menu_enabled=False
+        self.grant_path.unlink(missing_ok=True)
 
     def prepare_recovery(self,settings):
         self.station.recovery.clear()

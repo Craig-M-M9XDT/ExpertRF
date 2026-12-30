@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from amp_connection import Endpoint, REQUEST, parse_status
+from amp_connection import Endpoint, REQUEST, parse_status, LCD
 from dual_demo import Bench
 from live_amp import Monitor
 from remote_gateway import Gateway
@@ -39,7 +39,7 @@ class LiveRemoteTests(TestCase):
         self.open=patch("live_amp.open_endpoint",return_value=self.port)
         self.lcd=patch("live_amp.read_lcd",return_value=None)
         self.open_mock=self.open.start()
-        self.lcd.start()
+        self.lcd_mock=self.lcd.start()
         self.addCleanup(self.lcd.stop)
         self.addCleanup(self.open.stop)
         self.thread=threading.Thread(target=self.owner,daemon=True)
@@ -153,6 +153,53 @@ class LiveRemoteTests(TestCase):
         state=self.state()
         self.assertEqual(self.request("api/v1/control",{"target":"A","action":"operate","revision":state["revision"]})[0],409)
         self.assertIsNone(self.hub.raw_status("A"))
+
+    def test_marcus_operate_and_input_with_swr_warning_76_byte_frames(self):
+        original=self.port.status
+        def warning_status():
+            raw=original()
+            data=raw[4:-4].replace(b",N,N,",b",S,N,")
+            return raw[:4]+data+sum(data).to_bytes(2,"little")+b",\r\n"
+        self.change(lambda:setattr(self.port,"status",warning_status))
+        self.wait(lambda:len(self.hub.raw_status("A") or b"")==76)
+        self.arm()
+        with socket.create_connection(self.gateway.raw_addresses["A"],timeout=2) as sock:
+            sock.settimeout(4)
+            sock.sendall(REQUEST+b"\r\n")
+            self.assertEqual(parse_status(exact(sock,76))[-1],"S / N")
+            sock.sendall(bytes.fromhex("55 55 55 01 0D 0D 0D 0A"))
+            self.assertEqual(exact(sock,6),bytes.fromhex("AA AA AA 01 0D 0D"))
+            sock.sendall(REQUEST+b"\r\n")
+            self.assertEqual(parse_status(exact(sock,76))[1],"Operate")
+            sock.sendall(bytes.fromhex("55 55 55 01 01 01 0D 0A"))
+            self.assertEqual(exact(sock,6),bytes.fromhex("AA AA AA 01 01 01"))
+            sock.sendall(REQUEST+b"\r\n")
+            self.assertEqual(parse_status(exact(sock,76))[6],"2")
+        self.assertEqual(self.port.keys,[0x0D,0x01])
+        self.open_mock.assert_called_once()
+
+    def test_browser_lcd_requires_fresh_frame_and_separate_permission(self):
+        screen=LCD(tuple(["SET".ljust(40)]+[" ".ljust(40)]*7),((0,0,3),),False,True)
+        self.lcd_mock.return_value=screen
+        self.arm()
+        self.wait(lambda:bool((self.hub.read() or {}).get("lcd")))
+        self.assertNotIn("set",self.state()["allowed"]["A"])
+        self.change(lambda:setattr(self.station,"menu_enabled",True))
+        self.wait(lambda:"set" in (self.hub.read() or {}).get("allowed",{}).get("A",()))
+        state=self.state()
+        self.assertEqual(state["lcd"]["A"]["lines"][0].strip(),"SET")
+        self.assertNotIn("set",state["raw_allowed"]["A"])
+        with patch("remote_single.read_lcd",return_value=screen):
+            code,_=self.request("api/v1/control",{"target":"A","action":"set","revision":state["revision"]})
+        self.assertEqual(code,200)
+        self.assertEqual(self.port.keys,[0x11])
+        self.wait(lambda:"set" in (self.hub.read() or {}).get("allowed",{}).get("A",()))
+        state=self.state()
+        other=LCD(tuple(["OTHER".ljust(40)]+[" ".ljust(40)]*7),(),False,True)
+        with patch("remote_single.read_lcd",return_value=other):
+            code,_=self.request("api/v1/control",{"target":"A","action":"left","revision":state["revision"]})
+        self.assertEqual(code,409)
+        self.assertEqual(self.port.keys,[0x11])
 
     def test_marcus_timed_polls_on_single_live_worker(self):
         orig=self.port.status

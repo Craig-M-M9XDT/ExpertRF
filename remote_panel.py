@@ -66,6 +66,17 @@ class RemotePanel:
                 cb.grid(row=row+offset,column=0,columnspan=2,sticky="w",pady=2)
                 self.inputs.append(cb)
             row+=4
+        if self.single and hasattr(self.desk,"save_browser_grant"):
+            grant=self.desk.grant
+            self.remember_control=tk.BooleanVar(w,bool(grant))
+            self.remember_menu=tk.BooleanVar(w,bool(grant and grant.menu))
+            ttk.Checkbutton(frame,text="Remember browser control for enrolled USB amplifier",
+                variable=self.remember_control,command=self.confirm_browser_grant).grid(
+                    row=row,column=0,columnspan=2,sticky="w",pady=2)
+            ttk.Checkbutton(frame,text="Allow browser LCD menu keys (SET / CAT / Prev / Next)",
+                variable=self.remember_menu,command=self.confirm_menu_grant).grid(
+                    row=row+1,column=0,columnspan=2,sticky="w",pady=2)
+            row+=2
         ttk.Label(frame,text="Use a trusted LAN or encrypted VPN. Do not forward these ports to the internet. HTTP and SPE TCP are not encrypted by AmpSuite. Username/password login needs no PEM files.",wraplength=550,justify="left").grid(row=row,column=0,columnspan=2,sticky="w",pady=8)
         detail = ("Blank client IP disables raw TCP. Live amplifier USB/LAN only; original 1K-FA remote support is not available."
                   if self.single else "Blank client IP disables both raw TCP listeners.")
@@ -128,6 +139,7 @@ class RemotePanel:
                     parent=self.window,default="no"):
                     from pathlib import Path
                     Path(self.login_path or account_path()).unlink(missing_ok=True)
+                    if hasattr(self.desk,"revoke_browser_grant"): self.revoke_grant()
                     self.refresh_login_label()
                 return
             username=simpledialog.askstring("Local account","Username",initialvalue=account.username if account else "",parent=self.window)
@@ -169,6 +181,69 @@ class RemotePanel:
                 "configuration. Automatic reconnect never changes power state. This permission does not enable raw "
                 "TCP power commands.",parent=self.window,default="no"):
                 self.allow_recovery.set(False)
+
+    def show_grant(self):
+        if hasattr(self,"remember_control"):
+            grant=self.desk.grant
+            self.remember_control.set(bool(grant))
+            self.remember_menu.set(bool(grant and grant.menu))
+
+    def revoke_grant(self):
+        try:
+            self.desk.revoke_browser_grant()
+        finally:
+            if self.gateway:
+                self.gateway.hub.set_controls(False)
+                self.raw_control.set(False)
+                self.control.set(False)
+                self.raw_button.configure(state="disabled")
+            self.show_grant()
+            self.show_status()
+
+    def confirm_browser_grant(self):
+        try:
+            if not self.remember_control.get():
+                self.revoke_grant()
+                return
+            if not load_account(self.login_path):
+                raise ValueError("Configure username/password login first")
+            if messagebox.askyesno("Remember authenticated browser control",
+                "Allow this enrolled USB amplifier's normal browser controls after power cycles and AmpSuite restart? "
+                "No other amplifier will inherit the permission. Confirm safe station setup, RF/PTT interlocks and antenna routing. "
+                "SmartSDR raw TCP remains separately authorized.",parent=self.window,default="no"):
+                self.desk.save_browser_grant()
+        except (ValueError,OSError,ImportError) as exc:
+            messagebox.showerror("Browser control",str(exc),parent=self.window)
+        self.show_grant()
+        self.tick()
+
+    def confirm_menu_grant(self):
+        try:
+            if not self.desk.grant:
+                raise ValueError("Enable remembered browser control for the enrolled USB amplifier first")
+            menu=self.remember_menu.get()
+            if menu and not messagebox.askyesno("Authorize browser LCD menu keypad",
+                "Permit authenticated SET/CAT/Prev/Next on the enrolled amplifier, with fresh LCD and RX checks? "
+                "The physical menu may change station configuration. Verify each screen before proceeding. "
+                "TUNE, firmware, bypass and automatic sequences are not provided.",parent=self.window,default="no"):
+                menu=False
+            # Saving menu changes is local, and new enable requires a verified current amp.
+            if menu:
+                self.desk.save_browser_grant(menu=True)
+            else:
+                from browser_grant import BrowserGrant
+                grant=BrowserGrant(self.desk.grant.known,False,self.desk.grant.raw_peer)
+                self.desk.grant=grant
+                self.desk.station.menu_enabled=False
+                if self.gateway:
+                    pending=self.gateway.hub.pending
+                    if pending and pending[0].action in ("cat","left","right","set"): pending[1].abort()
+                    self.gateway.hub.set_controls(self.gateway.hub.control,self.gateway.hub.raw_control)
+                grant.save(self.desk.grant_path)
+        except (ValueError,OSError,ImportError) as exc:
+            messagebox.showerror("Browser menu",str(exc),parent=self.window)
+        self.show_grant()
+        self.tick()
 
     def connection_settings(self):
         return RemoteSettings.validated(self.host.get(),self.port.get(),self.peer.get(),
@@ -241,6 +316,10 @@ class RemotePanel:
             label = "CONTROL ENABLED" if self.gateway.hub.control else "MONITOR ONLY"
             if self.gateway.hub.lifecycle_enabled:
                 label += " • MANUAL CONNECT / POWER ENABLED"
+            if getattr(self.desk,"grant",None):
+                label += " • SAVED USB BROWSER PERMISSION"
+            if self.gateway.hub.raw_control:
+                label += " • SMARTSDR CONTROL ENABLED"
             if self.desk.bench:
                 label += " • SIMULATION"
             self.desk.remote_button.configure(text="Remote • control" if self.gateway.hub.control else "Remote • monitor")
@@ -249,6 +328,10 @@ class RemotePanel:
 
     def arm(self):
         if not self.gateway:
+            return
+        if not self.control.get() and getattr(self.desk,"grant",None):
+            try: self.revoke_grant()
+            except OSError as exc: messagebox.showerror("Browser control",str(exc),parent=self.window)
             return
         gateway = self.gateway
         identity = self.station_identity()
@@ -286,6 +369,25 @@ class RemotePanel:
             return
         if identity != self.station_identity() or not self.control.get():
             self.raw_control.set(False)
+        if getattr(self.desk,"grant",None):
+            try:
+                save_peer=""
+                if self.raw_control.get() and gateway.raw_peer and self.desk.grant_matches(force=True):
+                    if messagebox.askyesno("Remember SmartSDR control",
+                        f"Remember ordinary raw SPE TCP control for {gateway.raw_peer} only, after reconnecting "
+                        "the verified enrolled amplifier? This is separate from browser login. "
+                        "Anyone controlling that client IP could send keys. Trusted LAN/VPN only.",
+                        parent=self.window,default="no"):
+                        save_peer=gateway.raw_peer
+                if self.gateway is not gateway:
+                    return
+                if identity!=self.station_identity() or not self.control.get():
+                    self.raw_control.set(False)
+                    save_peer=""
+                self.desk.save_raw_grant(save_peer)
+            except (ValueError,OSError,ImportError) as exc:
+                self.raw_control.set(False)
+                messagebox.showerror("SmartSDR control",str(exc),parent=self.window)
         self.gateway.hub.set_controls(self.control.get(), self.raw_control.get())
         self.show_status()
 
@@ -293,13 +395,20 @@ class RemotePanel:
         if not self.gateway:
             return
         identity = self.station_identity()
-        if identity != self.identity:
-            self.control.set(False)
-            self.raw_control.set(False)
-            self.gateway.hub.set_controls(False)
-            self.raw_button.configure(state="disabled")
-            self.identity = identity
+        changed=identity != self.identity
+        saved=getattr(self.desk,"grant",None)
+        matching=bool(saved and self.gateway.login and self.desk.grant_matches(force=changed))
+        remembered_raw=bool(matching and saved.raw_peer and saved.raw_peer==self.gateway.raw_peer
+                            and self.gateway.raw_addresses)
+        if changed or (saved and bool(self.gateway.hub.control)!=matching) or (remembered_raw and not self.gateway.hub.raw_control):
+            self.control.set(matching)
+            self.raw_control.set(remembered_raw)
+            self.gateway.hub.set_controls(matching,remembered_raw)
+            self.raw_button.configure(state="normal" if matching and self.gateway.raw_addresses else "disabled")
+            self.identity=identity
             self.show_status()
+        if hasattr(self.desk.station,"menu_enabled"):
+            self.desk.station.menu_enabled=bool(matching and saved.menu)
         self.gateway.hub.tick(self.desk.station,simulated=bool(self.desk.bench))
 
     def stop(self):

@@ -23,6 +23,7 @@ from station_recovery import RECOVERY_ACTIONS
 HTTP_PORT = 8787
 SPE_PORTS = (4001, 4002)
 ACTIONS = ("standby", "operate", "power", "input", "antenna", "display", "light_on", "light_off")
+BROWSER_MENU_ACTIONS = ("cat","left","right","set")
 RAW_CODES = {COMMANDS[a]: a for a in ACTIONS if a not in ("standby", "operate")}
 KEY_PREFIX = b"\x55\x55\x55\x01"
 MAX_PUBLISH_AGE = .7
@@ -103,7 +104,7 @@ class RemoteHub:
         return item[1]
 
     def submit(self, target, action, revision, *, raw=False, lifecycle=False):
-        if (target not in (*AMPS, "AB") or action not in (RECOVERY_ACTIONS if lifecycle else ACTIONS)
+        if (target not in (*AMPS, "AB") or action not in (RECOVERY_ACTIONS if lifecycle else ACTIONS if raw else (*ACTIONS,*BROWSER_MENU_ACTIONS))
                 or type(revision) is not int or (lifecycle and (raw or target not in AMPS))):
             return 400, "Invalid target, action or revision"
         if self.closed.is_set() or self.read() is None:
@@ -127,7 +128,8 @@ class RemoteHub:
             if not raw and station.enabled("AB", "standby", states):
                 return {"AB": ["standby"]}
             return {}
-        return {role: [a for a in ACTIONS if station.enabled(role, a, states)]
+        actions=(*ACTIONS,*BROWSER_MENU_ACTIONS) if not raw and getattr(station,"menu_enabled",False) else ACTIONS
+        return {role: [a for a in actions if station.enabled(role, a, states)]
                 for role in AMPS}
 
     def tick(self, station, simulated=False):
@@ -141,14 +143,15 @@ class RemoteHub:
                 station.links.get(r) is not link for r,link in op.links.items())
             if (ticket.cancelled.is_set() or disconnected or now >= ticket.expires
                     or op.cancelled.is_set() or not self.control
-                    or (ticket.raw and not self.raw_control)):
+                    or (ticket.raw and not self.raw_control)
+                    or (ticket.action in BROWSER_MENU_ACTIONS and not getattr(station,"menu_enabled",False))):
                 op.abort()
                 completion = (ticket, 409, "Outcome unconfirmed or cancelled; inspect amplifier")
                 self.pending = None
             elif len(op.outcomes) == len(op.links):
                 ok = all(result[0] for result in op.outcomes.values())
                 completion = (ticket, 200 if ok else 409,
-                              "Confirmed" if ok else "Unconfirmed; inspect amplifier")
+                              "Confirmed" if ok else getattr(op,"note","Unconfirmed; inspect amplifier"))
                 self.pending = None
 
         states = station.current(now)
@@ -160,10 +163,12 @@ class RemoteHub:
                 item["actions"]=[]
         controls = self._controls(station, states) if not self.pending and not lifecycle_busy else {}
         raw_controls = self._controls(station, states, True) if not self.pending and not lifecycle_busy else {}
+        lcd=getattr(station,"browser_lcd",lambda:{})()
+        menu_signature=tuple((r,tuple(v["lines"]),tuple(v["highlights"]),v["set"],v["tune"]) for r,v in lcd.items() if getattr(station,"menu_enabled",False))
         sig = (id(station), station.paired, bool(simulated), self.control, self.raw_control,
                tuple((r, id(station.links[r]), paired_fields(s)) for r,s in states.items()),
                tuple((r, tuple(a)) for r,a in controls.items()),
-               tuple((r, tuple(a)) for r,a in raw_controls.items()),
+               tuple((r, tuple(a)) for r,a in raw_controls.items()),menu_signature,
                tuple((r,tuple(a["actions"]),a["usb_present"],a["connected"],a["busy"])
                      for r,a in lifecycle.items()))
         if sig != self.signature:
@@ -194,7 +199,8 @@ class RemoteHub:
         data = {"api": 1, "revision": self.revision, "simulation": bool(simulated),
                 "paired": station.paired, "single": bool(getattr(station,"single",False)), "control_enabled": self.control,
                 "amplifiers": amps, "allowed": controls, "raw_allowed": raw_controls,
-                "lifecycle":lifecycle,
+                "lifecycle":lifecycle,"lcd":lcd,"lcd_supported":hasattr(station,"browser_lcd"),"menu_enabled":bool(getattr(station,"menu_enabled",False)),
+                "control_note":("Enable Allow remote control in AmpSuite on the station computer" if not self.control else getattr(station,"control_reason",lambda:"")()),
                 "pair": {"note": pair_note, "reported_sum_w": total, "difference_w": delta}}
         with self.lock:
             self.published = (now, data)
@@ -529,6 +535,7 @@ class Gateway:
             self.servers.append(server)
             self.url = f"{'https' if tls else 'http'}://{host}:{server.server_address[1]}/"
             self.raw_addresses = {}
+            self.raw_peer=peer
             if peer:
                 for role,p in zip(roles,raw_ports):
                     raw = RawTCP((host,p),RawHandler)
