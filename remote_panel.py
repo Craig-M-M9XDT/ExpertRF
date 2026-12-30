@@ -29,7 +29,7 @@ class RemotePanel:
             return
         w = self.window = tk.Toplevel(self.desk.page)
         if hidden: w.withdraw()
-        w.title("ExpertRF Remote • development preview")
+        w.title("ExpertRF Remote")
         w.protocol("WM_DELETE_WINDOW", w.withdraw)
         w.resizable(True, False)
         frame = ttk.Frame(w,padding=16)
@@ -82,7 +82,7 @@ class RemotePanel:
                     row=row+1,column=0,columnspan=2,sticky="w",pady=2)
             row+=2
         ttk.Label(frame,text="Use a trusted LAN or encrypted VPN. Do not forward these ports to the internet. HTTP and SPE TCP are not encrypted by ExpertRF. Username/password login needs no PEM files.",wraplength=550,justify="left").grid(row=row,column=0,columnspan=2,sticky="w",pady=8)
-        detail = ("Blank client IP disables raw TCP. Live amplifier USB/LAN only; original 1K-FA remote support is not available."
+        detail = ("Blank client IP disables raw TCP. Original 1K-FA excluded. 1.0K Taurus supports Display and approved LCD keys in Standby/RX only."
                   if self.single else "Blank client IP disables both raw TCP listeners.")
         ttk.Label(frame,text=detail,wraplength=550,justify="left").grid(row=row+1,column=0,columnspan=2,sticky="w")
         self.save_button=ttk.Button(frame,text="Save connection settings",command=self.save_connection)

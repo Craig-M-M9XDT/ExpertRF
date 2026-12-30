@@ -122,6 +122,42 @@ class LiveRemoteTests(TestCase):
             self.assertFalse(self.hub.control)
             self.assertFalse(self.port.keys)
 
+    def test_taurus_browser_and_tcp_use_one_control_gate(self):
+        for wire,model in (("15T","1.5K-Taurus"),("10T","1.0K-Taurus")):
+            self.change(lambda: self.hub.set_controls(False))
+            self.change(lambda: setattr(self.bench,"model",wire))
+            self.wait(lambda: (self.hub.read()["amplifiers"]["A"] or {}).get("model")==model)
+            self.assertFalse(self.state()["allowed"])
+            self.change(lambda: self.hub.set_controls(True,True))
+            self.wait(lambda: "display" in self.hub.read()["allowed"].get("A",()))
+            state=self.state()
+            self.assertEqual("input" in state["allowed"]["A"],wire=="15T")
+            if wire=="10T":
+                code,_=self.request("api/v1/control",{"target":"A","action":"operate","revision":state["revision"]})
+                self.assertNotEqual(code,200)
+            code,_=self.request("api/v1/control",{"target":"A","action":"display","revision":self.state()["revision"]})
+            self.assertEqual(code,200)
+            with socket.create_connection(self.gateway.raw_addresses["A"],timeout=4) as sock:
+                sock.sendall(REQUEST)
+                self.assertEqual(parse_status(exact(sock,75))[0],model)
+                sock.sendall(bytes.fromhex("55 55 55 01 0C 0C"))
+                self.assertEqual(exact(sock,6),bytes.fromhex("AA AA AA 01 0C 0C"))
+        self.assertEqual(self.port.keys,[12]*4)
+
+    def test_taurus_command_limits(self):
+        from remote_single import live_control_allowed
+        from test_status_frame_matrix import fixture
+        from dual_amp import allowed
+        for wire in ("10T","15T"):
+            s=parse_status(fixture(wire,True))
+            self.assertFalse(allowed("AB","operate",{"A":s,"B":s},True))
+            self.assertTrue(live_control_allowed("set",s))
+            tx=s[:2]+("TX",)+s[3:]
+            self.assertFalse(live_control_allowed("display",tx))
+            self.assertEqual(live_control_allowed("operate",s),wire=="15T")
+            for model in ("1K-FA","1.0K-Taurus?"):
+                self.assertFalse(live_control_allowed("display",(model,)+s[1:]))
+
     def test_native_live_session_is_single_and_reuses_one_worker(self):
         state=self.state()
         self.assertTrue(state["single"])

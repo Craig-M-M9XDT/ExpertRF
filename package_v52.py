@@ -98,7 +98,7 @@ def main():
         exe_name = NAME + (".exe" if win else "")
         shutil.copy2(Path("dist") / exe_name, package / exe_name)
         shutil.copy2(Path("assets") / ("AmpSuite.ico" if win else "AmpSuite.png"),
-                     package)
+                     package / ("ExpertRF.ico" if win else "ExpertRF.png"))
         if win:
             archive = out / f"{NAME}-{label}.zip"
             with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:

@@ -29,7 +29,7 @@ the separate SmartSDR TCP connection.
 
 ## Check one amplifier
 
-1. In **Live amplifier**, connect normally and verify the model and Standby/RX on both screens. Use a 1.3K-FA, 1.5K-FA or 2K-FA for remote controls.
+1. In **Live amplifier**, connect normally and verify the model and Standby/RX on both screens. Check the model limits below before enabling keys.
 2. Open **Remote…**. Leave the address at 127.0.0.1 for a local check, the browser port at 8787 and the SmartSDR peer blank. Review any restored Test 7 permissions before starting.
 3. Start the server. Open the displayed URL on the station computer. Use the temporary token or the existing account. Check status first. A new installation starts with controls disabled.
 4. To use a regular sign-in, stop the server and choose **Configure browser login**. Choose a unique long passphrase. Changing or removing the account resets saved single-amplifier control and power permissions. Restart the server and sign in. The browser can retain HTTP credentials, so close the private window after use.
@@ -46,7 +46,7 @@ and that revoking control prevents further actions. Do not repeat a command
 if its outcome is unclear. Never include a token, password or login file in
 a report.
 
-Taurus and original 1K-FA remote control remain outside this release.
+Independent remote control covers the 1.3K-FA, 1.5K-FA, 2K-FA and both confirmed Taurus models. The 1.5K Taurus uses the normal model and state checks. On the 1.0K Taurus (`10T`), use Display and separately authorised Live browser LCD navigation in Standby/RX only. RF switching and remote power are disabled on that model. The ambiguous `10K` identity stays monitor-only. The original 1K-FA is excluded. Taurus USB wake remains local and experimental. Paired actions remain limited to the three FA models. Hardware confirmation is pending.
 macOS builds are ad hoc signed. The Windows package has no publisher signature.
 For rollback, stop Remote, exit the release, and launch the previous
 package. Keep any local backup of settings private. Review permissions

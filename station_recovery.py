@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import time
 
+from amp_connection import USB_WAKE_EXPERIMENTAL_MODELS
 from dual_amp import DUAL_MODELS, dual_control_allowed, match_usb, devices
 
 RECOVERY_ACTIONS=("connect","power_on","power_off")
@@ -103,7 +104,8 @@ class Recovery:
             return ["power_off"] if matched and current[0]==self.known.model and dual_control_allowed("power_off",current) else []
         if self.backend.busy():
             return []
-        return ["connect","power_on"]
+        # Experimental Taurus USB wake requires local supervision.
+        return ["connect"] if self.known.model in USB_WAKE_EXPERIMENTAL_MODELS else ["connect","power_on"]
 
     def snapshot(self):
         current=self.backend.current()

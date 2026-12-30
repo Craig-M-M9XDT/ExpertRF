@@ -1,9 +1,8 @@
-# AmpSuite Headless — Raspberry Pi single-amplifier development preview
+# ExpertRF Headless — Raspberry Pi single-amplifier development preview
 
 Raspberry Pi OS with Python 3, pySerial and python3-zeroconf. No desktop, no
 Tk, no firmware editor. Single direct SPE USB amplifier (1.3K-FA, 1.5K-FA,
-2K-FA); hardware testing initially on the 2K-FA is required. The original
-1K-FA RS-232 and Taurus are not enabled in this preview.
+2K-FA, 1.5K Taurus or 1.0K Taurus). The 1.0K Taurus (10T) supports Display only in Standby/RX here. Taurus remote USB wake is disabled. The original 1K-FA and ambiguous 10K identities cannot be enrolled. Hardware tests are pending.
 
 ## Install and first test
 1. Extract the package into a folder owned by your normal Pi user, e.g.

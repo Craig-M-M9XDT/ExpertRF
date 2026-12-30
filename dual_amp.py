@@ -28,7 +28,10 @@ MATCH = {0:"model", 1:"mode", 2:"RX/TX", 3:"band", 5:"level", 6:"input",
 GROUP_KEYS = ("standby", "operate", "power", "input", "antenna", "display",
               "band_down", "band_up")
 PASSIVE = ("display", "light_on", "light_off")
-DUAL_MODELS = frozenset(("1.3K-FA", "1.5K-FA", "2K-FA"))
+# Independent remote sessions use the same per-key checks as Live.
+# Group commands retain the narrower set of supported paired models.
+PAIRED_MODELS = frozenset(("1.3K-FA", "1.5K-FA", "2K-FA"))
+DUAL_MODELS = PAIRED_MODELS | {"1.5K-Taurus", "1.0K-Taurus"}
 MANUAL_ATU = ("inductance_down", "inductance_up", "capacitance_down", "capacitance_up")
 DUAL_ACTIONS = frozenset((*GROUP_KEYS, *PASSIVE, *MANUAL_ATU, "power_off"))
 
@@ -181,7 +184,7 @@ def paired_fields(status):
 
 
 def valid_config(s):
-    if s[0] not in DUAL_MODELS:
+    if s[0] not in PAIRED_MODELS:
         return False
     is_2k = s[0]=="2K-FA"
     antennas = "1234" if s[0]=="1.3K-FA" else "123456"
@@ -194,6 +197,8 @@ def allowed(target, action, current, paired):
     if action not in DUAL_ACTIONS or target not in ("A","B","AB"):
         return False
     if target!="AB":
+        if paired and any(s and s[0] not in PAIRED_MODELS for s in current.values()):
+            return False
         if not dual_control_allowed(action,current.get(target)):
             return False
         if not paired or action in PASSIVE or action=="standby":
@@ -203,7 +208,7 @@ def allowed(target, action, current, paired):
         # Individual corrections need both amplifiers in clear standby RX.
         return all(dual_control_allowed("power",current.get(r)) for r in AMPS)
     a,b = (current.get(k) for k in AMPS)
-    if not paired or action not in GROUP_KEYS or not a or not b or a[2]!="RX" or b[2]!="RX" or any(s[0] not in DUAL_MODELS for s in (a,b)):
+    if not paired or action not in GROUP_KEYS or not a or not b or a[2]!="RX" or b[2]!="RX" or any(s[0] not in PAIRED_MODELS for s in (a,b)):
         return False
     if action=="standby":
         return any(s[1]=="Operate" for s in (a,b))

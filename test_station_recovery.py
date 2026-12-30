@@ -189,3 +189,21 @@ class RecoveryUnitTests(unittest.TestCase):
         ad.close()
         with self.assertRaises(ValueError):
             Advertisement("8.8.8.8",8787,https=True,raw_ports={},zeroconf_module=z)
+
+
+class TaurusEnrollmentTests(unittest.TestCase):
+    def test_taurus_enrolment_and_no_unsupervised_wake(self):
+        usb = Device("COM10", "TEST", vid=1027, pid=24577)
+        for model in ("1.0K-Taurus", "1.5K-Taurus"):
+            known = KnownAmp.from_device(usb, model)
+            worker = Mock()
+            worker.current.return_value = None
+            worker.busy.return_value = False
+            owner = Recovery(worker, known, scanner=lambda: [usb], allow=True)
+            self.assertEqual(owner.actions(), ["connect"])
+            with self.assertRaises(ValueError):
+                owner.start("power_on")
+            worker.connect.assert_not_called()
+        for model in ("1.0K-Taurus?", "1K-FA"):
+            with self.assertRaises(ValueError):
+                KnownAmp.from_device(usb, model)

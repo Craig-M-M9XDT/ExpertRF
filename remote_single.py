@@ -140,6 +140,8 @@ class SingleStation:
         if self.monitor.pending: return "A key is already pending"
         if self.monitor.tune_lit: return "TUNE active • keys paused"
         if status[2]!="RX": return "Return to RX to use controls"
+        if status[0]=="1.0K-Taurus":
+            return "1.0K Taurus • Display and authorised LCD keys in Standby/RX only"
         return ""
 
     def enabled(self, target, action, current=None):

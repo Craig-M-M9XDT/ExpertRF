@@ -1,13 +1,12 @@
 # ExpertRF Remote 5.2.0
 
-Start in **Live amplifier → Remote…** for one amplifier. Use one of the
-1.3K-FA, 1.5K-FA or 2K-FA models for browser control and SmartSDR tests.
+Start in **Live amplifier → Remote…** for one amplifier. Check the model limits below before enabling control.
 The single view uses its existing USB or LAN connection and one optional
 SmartSDR listener. Test 7 settings and browser logins remain compatible.
 Changing or removing the local account clears the remembered single-amp
 control, LCD, SmartSDR control and power permissions. Approve these again
 at the station only when ready. The original 1K-FA is outside remote support.
-Taurus remote control is outside the scope of this candidate.
+Independent remote control covers the 1.3K-FA, 1.5K-FA, 2K-FA and both confirmed Taurus models. The 1.5K Taurus uses the normal model and state checks. On the 1.0K Taurus (`10T`), use Display and separately authorised Live browser LCD navigation in Standby/RX only. RF switching and remote power are disabled on that model. The ambiguous `10K` identity stays monitor-only. The original 1K-FA is excluded. Taurus USB wake remains local and experimental. Paired actions remain limited to the three FA models. Hardware confirmation is pending.
 
 ## Optional simulator check using the existing Dual USB demo
 

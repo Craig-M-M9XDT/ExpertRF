@@ -173,9 +173,13 @@ class ModelBoundaryTests(unittest.TestCase):
                 self.assertEqual(amp["rf_scale_w"], 1000 if wire == "10K" else 200)
                 self.assertEqual(amp["rf_drive"], wire != "10K")
                 self.assertIsNone(data["amplifiers"]["B"])
-                if wire in ("13K", "15K", "20K"):
+                if wire in ("13K", "15K", "20K", "15T"):
                     self.assertIn("input", data["allowed"]["A"])
                     self.assertIn("input", data["raw_allowed"]["A"])
+                    self.assertEqual(hub.raw_status("A"), frame)
+                elif wire == "10T":
+                    self.assertEqual(data["allowed"]["A"], ["display"])
+                    self.assertEqual(data["raw_allowed"]["A"], ["display"])
                     self.assertEqual(hub.raw_status("A"), frame)
                 else:
                     self.assertFalse(data["allowed"]["A"])

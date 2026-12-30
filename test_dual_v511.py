@@ -30,7 +30,7 @@ class IntegrationTests(unittest.TestCase):
             status = parse_status(fixture(model, extra), extended=True)
             for action in ("operate", "power", "display", "power_off"):
                 self.assertEqual(dual_control_allowed(action, status),
-                                 model in ("13K", "15K", "20K"))
+                                 model in ("13K", "15K", "20K", "15T") or (model=="10T" and action=="display"))
             self.assertFalse(allowed("AB", "operate", {"A": status, "B": status}, False))
             self.assertFalse(dual_control_allowed("tune", status))
             self.assertFalse(dual_control_allowed("clear_alarm_log", status))

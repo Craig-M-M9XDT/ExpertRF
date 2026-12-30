@@ -1,4 +1,10 @@
-# AmpSuite 5.1.1 · Taurus serial and LAN status
+# ExpertRF 5.2.0 � Independent remote operation
+
+The regression suite exercises browser API and raw TCP Display commands on simulated 15T and 10T connections. It checks 75- and 76-byte status, model-specific key permissions, stale status, paired mode restrictions and rejection of remote Taurus wake. No physical Taurus or SmartSDR hardware test is claimed.
+
+## Earlier results
+
+### AmpSuite 5.1.1 · Taurus serial and LAN status
 
 The previous parser rejected checksum-valid 76-byte `15T` and `10T` replies. The regression tests reproduced this with simulated packets. The new parser allows one comma at offset 73, after the two checksum bytes at offsets 71 and 72. It checks the same 67-byte payload, sum and CR/LF in both sizes. The unknown `10K` variant remains restricted.
 
