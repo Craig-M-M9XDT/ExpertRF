@@ -153,3 +153,18 @@ class LiveRemoteTests(TestCase):
         state=self.state()
         self.assertEqual(self.request("api/v1/control",{"target":"A","action":"operate","revision":state["revision"]})[0],409)
         self.assertIsNone(self.hub.raw_status("A"))
+
+    def test_marcus_timed_polls_on_single_live_worker(self):
+        orig=self.port.status
+        self.change(lambda:setattr(self.port,"status",lambda:orig()[:-2]+b",\r\n"))
+        self.wait(lambda:len(self.hub.raw_status("A") or b"")==76)
+        with socket.create_connection(self.gateway.raw_addresses["A"],timeout=2) as sock:
+            for n in range(4):
+                sock.sendall(bytes.fromhex("55 55 55 01 90 90 0D 0A"))
+                packet=exact(sock,76)
+                self.assertEqual(parse_status(packet)[0],"2K-FA")
+                self.assertEqual(packet[-3:],b",\r\n")
+                if n<3:
+                    time.sleep(.5)
+        self.assertFalse(self.port.keys)
+        self.open_mock.assert_called_once()

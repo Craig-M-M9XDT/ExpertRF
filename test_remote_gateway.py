@@ -225,3 +225,72 @@ class RemoteTests(unittest.TestCase):
             packet=exact(sock,76)
             self.assertEqual(packet[-3:],b",\r\n")
             self.assertEqual(parse_status(packet)[0],"2K-FA")
+
+    def test_marcus_repeated_polls_with_76_byte_reply(self):
+        # Real iOS connection log: 55 55 55 01 90 90 0D 0A,
+        # followed by a 76-byte 2K-FA status, at roughly 500 ms intervals.
+        unit=self.bench.ports["A"]
+        orig=unit.status
+        self.change(lambda:setattr(unit,"status",lambda:orig()[:-2]+b",\r\n"))
+        self.wait(lambda:len(self.hub.raw_status("A") or b"")==76)
+        with socket.create_connection(self.gateway.raw_addresses["A"],timeout=2) as sock:
+            for n in range(6):
+                sock.sendall(bytes.fromhex("55 55 55 01 90 90 0D 0A"))
+                packet=exact(sock,76)
+                self.assertEqual(packet[-3:],b",\r\n")
+                self.assertEqual(parse_status(packet)[0],"2K-FA")
+                if n<5:
+                    time.sleep(.5)
+        self.assertFalse(unit.keys)
+
+    def test_raw_mixed_poll_framing_and_split_terminator(self):
+        for role in ("A","B"):
+            with socket.create_connection(self.gateway.raw_addresses[role],timeout=2) as sock:
+                # Coalesced writes, unframed and CRLF-terminated packets.
+                sock.sendall(REQUEST+b"\r\n"+REQUEST+REQUEST+b"\r")
+                for _ in range(3):
+                    self.assertEqual(parse_status(exact(sock,75))[0],"2K-FA")
+                # No need to wait for LF before replying to the six-byte poll.
+                sock.sendall(b"\n"+REQUEST[:3])
+                sock.sendall(REQUEST[3:]+b"\r")
+                self.assertEqual(parse_status(exact(sock,75))[0],"2K-FA")
+                sock.sendall(b"\n"+REQUEST)
+                self.assertEqual(parse_status(exact(sock,75))[0],"2K-FA")
+        self.assertFalse(self.bench.ports["A"].keys)
+        self.assertFalse(self.bench.ports["B"].keys)
+
+    def test_terminated_raw_control_guard_and_ack(self):
+        key=bytes.fromhex("55 55 55 01 0B 0B")
+        with socket.create_connection(self.gateway.raw_addresses["A"],timeout=2) as sock:
+            sock.sendall(REQUEST+b"\r\n")
+            self.assertEqual(parse_status(exact(sock,75))[0],"2K-FA")
+            sock.sendall(key+b"\r\n")
+            try:
+                self.assertEqual(sock.recv(6),b"")
+            except (ConnectionResetError,ConnectionAbortedError):
+                pass
+        self.assertFalse(self.bench.ports["A"].keys)
+        self.arm(raw=True)
+        with socket.create_connection(self.gateway.raw_addresses["B"],timeout=2) as sock:
+            sock.sendall(REQUEST+b"\r\n")
+            self.assertEqual(parse_status(exact(sock,75))[0],"2K-FA")
+            sock.sendall(key+b"\r\n")
+            self.assertEqual(exact(sock,6),bytes.fromhex("AA AA AA 01 0B 0B"))
+            sock.sendall(REQUEST+b"\r\n")
+            self.assertEqual(parse_status(exact(sock,75))[5],"M")
+        self.assertFalse(self.bench.ports["A"].keys)
+        self.assertEqual(self.bench.ports["B"].keys,[0x0B])
+
+    def test_raw_rejects_invalid_separators_and_unknown_commands(self):
+        self.arm(raw=True)
+        for bad in (b"\n"+REQUEST,b"\rX"+REQUEST,b"\r\n\r\n"+REQUEST,
+                    b"\r\n"+bytes.fromhex("55 55 55 01 80 80")):
+            with socket.create_connection(self.gateway.raw_addresses["A"],timeout=2) as sock:
+                sock.sendall(REQUEST)
+                self.assertEqual(parse_status(exact(sock,75))[0],"2K-FA")
+                sock.sendall(bad)
+                try:
+                    self.assertEqual(sock.recv(6),b"")
+                except (ConnectionResetError,ConnectionAbortedError):
+                    pass
+        self.assertFalse(self.bench.ports["A"].keys)

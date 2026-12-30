@@ -345,16 +345,30 @@ class RawHandler(socketserver.BaseRequestHandler):
         hub = self.server.hub
         role = self.server.role
         buf = bytearray()
+        may_have_terminator = False
         try:
             while not hub.closed.is_set():
                 chunk = self.request.recv(6-len(buf))
                 if not chunk:
                     return
                 buf.extend(chunk)
+                # Native binary clients send six bytes; SmartSDR also appends
+                # CRLF. TCP can split or combine either form. Reply immediately
+                # to the six-byte frame and consume at most one exact CRLF at
+                # the next frame boundary, never scan past arbitrary bytes.
+                if may_have_terminator:
+                    if buf[0] == 0x0D:
+                        if len(buf) < 2:
+                            continue
+                        if buf[1] != 0x0A:
+                            return
+                        del buf[:2]
+                    may_have_terminator = False
                 if len(buf)<6:
                     continue
                 frame = bytes(buf)
                 buf.clear()
+                may_have_terminator = True
                 if frame == REQUEST:
                     status = hub.raw_status(role)
                     if status is None:

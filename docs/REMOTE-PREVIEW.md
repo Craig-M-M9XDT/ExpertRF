@@ -1,4 +1,4 @@
-# AmpSuite Remote — development preview 1
+# AmpSuite Remote — Test 3 development preview
 
 Based on AmpSuite v5.1.1 and the dual-amplifier development branch
 `849ef99e8e07e545104e72a2ffad39df8f8da5e3`. No release or main changes.
@@ -70,15 +70,19 @@ In SmartSDR choose Tools → Amplifier → SPE Expert → Network (TCP).
 Enter the AmpSuite host IP and **4001** for A or **4002** for B.
 Open the panel and connect. The Live amplifier screen exposes only port 4001. The official driver is single-amplifier,
 so use one selected port in SmartSDR; the AmpSuite browser shows both.
-The raw bridge replies to the standard 6-byte status poll using the
-original checksum-validated 75/76-byte frame from that amplifier.
+The raw bridge accepts both the standard 6-byte SPE status poll and the
+8-byte poll sent by Marcus's SmartSDR client (55 55 55 01 90 90 0D 0A).
+One optional CR/LF terminator is consumed after each six-byte frame,
+including when split across TCP reads. The original checksum-validated
+75/76-byte status frame is returned unchanged. Test 3 fixes the disconnect
+after the first status response seen in the physical SmartSDR log.
 It does not forward arbitrary bytes, modem lines, LCD, tune, menu,
 firmware or unknown commands. Read-only until the operator separately
 enables SmartSDR control in the local Remote dialog. The raw protocol
 has no password, so only permit a trusted fixed peer IP over an
 isolated LAN or VPN. SmartSDR physical-client compatibility still
-requires an actual iPhone/iPad/Mac test, particularly the 76-byte
-format and command timing. Unsupported keys close the TCP connection;
+requires an actual iPhone/iPad/Mac retest of Test 3 and confirmation
+of command acknowledgements. Unsupported keys close the TCP connection;
 SmartSDR may report no answer. Don't retry an uncertain command.
 
 ## Versioned browser API
