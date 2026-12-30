@@ -1,0 +1,40 @@
+# M9XDT AmpSuite 5.2.0-rc1
+
+Development build for testing one SPE Expert amplifier. Keep the published
+[v5.1.1 package](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.1.1) in a separate folder.
+No amplifier firmware change is needed.
+
+## Before connecting
+
+Stop any older station server and close other applications holding the serial
+port. Keep an operator at the equipment with RF drive and PTT inhibited.
+Use an isolated trusted network or an encrypted VPN. Never forward the browser
+or amplifier ports to the Internet. A browser login does not encrypt HTTP or
+the separate SmartSDR TCP connection.
+
+## Check one amplifier
+
+1. In **Live amplifier**, connect normally and verify the model and Standby/RX on both screens. Use a 1.3K-FA, 1.5K-FA or 2K-FA for remote controls.
+2. Open **Remote…**. Leave the address at 127.0.0.1 for a local check, the browser port at 8787 and the SmartSDR peer blank. Review any restored Test 7 permissions before starting.
+3. Start the server. Open the displayed URL on the station computer. Use the temporary token or the existing account. Check status first. A new installation starts with controls disabled.
+4. To use a regular sign-in, stop the server and choose **Configure browser login**. Choose a unique long passphrase. Changing or removing the account resets saved single-amplifier control and power permissions. Restart the server and sign in. The browser can retain HTTP credentials, so close the private window after use.
+5. Only after verifying the USB amplifier locally, enrol it and opt into the permissions you need. Browser control, LCD navigation, SmartSDR control and power actions have separate approvals. The SmartSDR listener accepts a specific client IP and does not use browser credentials.
+6. Check that Disconnect clears readings. Sign in again. Stop the local server and verify that the old session cannot control the amplifier. A lost connection does not switch off RF or put the amplifier into Standby.
+
+## What to confirm before public release
+
+Record the OS, amplifier model, firmware, browser and transport. Compare the
+LCD and readings with the panel. With an operator present, confirm a single
+approved key has one effect. Check permissions after an ordinary reconnect
+and a locally supervised power cycle. Verify that fresh status is required,
+and that revoking control prevents further actions. Do not repeat a command
+if its outcome is unclear. Never include a token, password or login file in
+a report.
+
+Taurus and original 1K-FA remote control remain outside this candidate.
+macOS builds are ad hoc signed. The Windows package has no publisher signature.
+For rollback, stop Remote, exit the candidate, and launch the previous
+package. Keep any local backup of settings private. Review permissions
+before restarting a remote service.
+
+See REMOTE-PREVIEW.md in this package for connection details and limits.

@@ -26,14 +26,36 @@ input{min-width:170px;flex:1}button{cursor:pointer;font-weight:600}button:hover:
 .lcd{margin-top:12px;padding:10px;background:#07141c;color:#a7eaf3;border:1px solid #315668;border-radius:8px;font:clamp(8px,2vw,13px) monospace;line-height:1.45;white-space:pre;overflow:auto}.lcd mark{background:#54e2f2;color:#071720}.key-note{color:#ffc568;font-size:12px;min-height:18px;margin:8px 0}.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.keys button{padding:9px 4px;font-size:13px}
 #pair{margin-top:16px;background:#172638;border:1px solid #2e475a;border-radius:10px;padding:15px}
 #pairNote{margin:8px 0}.warning{color:#ffc568}
-footer{color:#a8bacb;font-size:12px;margin-top:18px}
+footer{color:#a8bacb;font-size:12px;margin-top:18px;line-height:1.6}
+.card,.metric,.lcd{min-width:0}
+#connection{text-align:right;font-size:13px}
+#connection[data-state="online"]{color:#72e7be}
+#message{margin-bottom:12px;line-height:1.5}
+#auth{align-items:center}
+#access{margin-right:auto;font-size:14px;color:#afc8de}
+#cards.single .keys{grid-template-columns:repeat(4,minmax(0,1fr))}
+#cards.single .metrics{grid-template-columns:repeat(5,minmax(0,1fr))}
+#cards.single .keys button{min-height:44px}
+#cards.single .lcd{font-size:clamp(9px,1.8vw,16px);line-height:1.35}
+#cards.single .lcd,.power,.metric strong{font-variant-numeric:tabular-nums}
+#cards.single .keys button:enabled{border-color:#4e8399}
+@media(max-width:700px){
+ body{padding:12px}header{gap:6px}h1{font-size:20px}
+ #connection{max-width:42%;font-size:11px}
+ .card{padding:12px}.power{font-size:30px;margin:9px 0}
+ #cards.single .metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:10px 0}
+ .metric{padding:7px}.metric strong{font-size:14px}
+ .keys button{font-size:12px;padding:7px 2px;overflow-wrap:anywhere}
+ input{font-size:16px}#access{max-width:55%}
+ #cards.single .lcd{font-size:clamp(8px,3.1vw,14px);padding:6px}
+}
 </style></head><body>
 <header><div><small>M9XDT</small><h1>AmpSuite Remote</h1></div><div id="connection" role="status">Locked</div></header>
-<form id="auth"><input id="username" autocomplete="username" placeholder="Local username" aria-label="Local username" hidden><input id="token" type="password" autocomplete="off" placeholder="Access token from AmpSuite" aria-label="Access token" required><button id="login" type="submit" disabled>Connect</button><button id="logout" type="button">Disconnect</button></form>
+<form id="auth"><span id="access" hidden></span><input id="username" autocomplete="username" placeholder="Local username" aria-label="Local username" hidden><input id="token" type="password" autocomplete="off" placeholder="Access token from AmpSuite" aria-label="Access token" required><button id="login" type="submit" disabled>Connect</button><button id="logout" type="button" hidden>Disconnect</button></form>
 <div id="message" role="status">Enter the temporary access token displayed in AmpSuite.</div>
-<div id="cards"></div>
-<section id="pair"><h2>Station</h2><div id="pairNote">No connection</div><button id="both" disabled>Standby both</button></section>
-<footer>Private LAN or VPN only. Menu keys require separately saved local authorization. Reported telemetry is not measured external combiner output. No RF keying, tuning or firmware commands are available. Station power actions require separate local authorization and authenticated login. HTTP is not encrypted; use an encrypted VPN for remote access.</footer>
+<div id="cards" hidden></div>
+<section id="pair" hidden><h2>Station</h2><div id="pairNote">No connection</div><button id="both" disabled>Standby both</button></section>
+<footer>Use an encrypted VPN for off-site access. HTTP and SmartSDR TCP are unencrypted. The station operator authorises browser keys, LCD navigation and power separately. RF keying, tuning and firmware changes are unavailable here.</footer>
 <script>
 const q=id=>document.getElementById(id);
 const fields=[["Band","band"],["TX antenna","antenna"],["Input","input"],["Level","level"],["ATU SWR","atu_swr"],["Antenna SWR","antenna_swr"],["ATU","atu"],["Bank","bank"],["PA volts","voltage"],["PA amps","current"],["Heatsink °C","heatsink"],["Warn / alarm","warning_alarm"],["Lower sink °C","lower_heatsink"],["Combiner °C","internal_combiner"],["RX antenna","rx_antenna"]];
@@ -95,20 +117,30 @@ async function passwordProof(username,password){
  if(answer.server_signature!==expected||typeof answer.token!=="string")throw Error("Server proof failed");
  return answer.token;
 }
+function showAccess(){
+ const active=!!token;
+ q("username").hidden=active||!accountMode||digestMode;
+ q("username").required=!q("username").hidden;
+ q("token").hidden=active||digestMode;
+ q("token").required=!q("token").hidden;
+ q("login").hidden=active;
+ q("logout").hidden=!active;
+ q("access").hidden=!active;
+ q("access").textContent=active?(accountMode?"Signed in":"Temporary access"):"";
+}
 async function authMode(){
  try{
   const r=await fetch("/api/v1/auth/mode",{cache:"no-store",signal:AbortSignal.timeout(4000)});
   if(!r.ok)throw Error();
   const mode=await r.json();accountMode=!!mode.password;digestMode=!!mode.digest;
+  showAccess();
   if(digestMode){
-   q("username").hidden=true;q("username").required=false;
-   q("token").hidden=true;q("token").required=false;
    q("login").textContent="Sign in";q("login").disabled=false;
    q("message").textContent="Username/password login • trusted LAN or encrypted VPN only";
-   if(token)poll(++epoch);
+   if(token){q("message").textContent="Connecting…";poll(++epoch);}
    return;
   }
-  q("username").hidden=!accountMode;q("username").required=accountMode;
+  q("login").textContent=accountMode?"Sign in":"Connect";
   q("token").placeholder=accountMode?"Local passphrase":"Access token from AmpSuite";
   q("token").autocomplete=accountMode?"current-password":"off";
   q("message").textContent=accountMode?"Sign in using your locally configured username and passphrase.":"Enter the temporary access token displayed in AmpSuite.";
@@ -117,8 +149,14 @@ async function authMode(){
 }
 function render(s){
  state=s;
- if(s){cards.B.c.hidden=!!s.single;q("pair").hidden=!!s.single;}
- q("connection").textContent=s?(s.simulation?"SIMULATION":s.control_enabled?"ONLINE • control enabled":"ONLINE • monitor only"):"OFFLINE";
+ q("cards").hidden=!s;
+ q("cards").classList.toggle("single",!!s?.single);
+ q("pair").hidden=!s||!!s.single;
+ cards.B.c.hidden=!s||!!s.single;
+ cards.A.c.querySelector("h2").textContent=s?.single?"Live amplifier":"AMP A";
+ const fresh=!!s&&(!s.single||!!s.amplifiers?.A);
+ q("connection").dataset.state=fresh?"online":"offline";
+ q("connection").textContent=!s?(token?"Waiting for status":"Signed out"):s.simulation?"SIMULATION":!fresh?"AMP OFFLINE":s.control_enabled?"ONLINE • control enabled":"ONLINE • monitor only";
  for(const role of ["A","B"]){
   const {c,metrics,buttons}=cards[role],a=s?.amplifiers?.[role];
   c.querySelector(".model").textContent=a?a.model:"No fresh status";
@@ -160,11 +198,11 @@ async function poll(e){
  try{
   const r=await fetch("/api/v1/status",{headers:{Authorization:"Bearer "+token},cache:"no-store",signal:AbortSignal.timeout(1800)});
   if(e!==epoch)return;
-  if(r.status===401){token="";render(null);q("message").textContent="Login rejected or expired. Connect again.";return;}
+  if(r.status===401){endSession("Sign-in rejected or expired. Sign in again.");return;}
   if(!r.ok)throw Error("Station unavailable");
   const j=await r.json();if(e!==epoch)return;
   render(j);
-  if(!busy&&q("message").textContent.startsWith("Connection:"))q("message").textContent="";
+  if(!busy&&(q("message").textContent.startsWith("Connection:")||q("message").textContent==="Connecting…"))q("message").textContent="";
  }catch(err){if(e!==epoch)return;render(null);q("message").textContent="Connection: "+err.message;}
  if(e===epoch&&token)setTimeout(()=>poll(e),220);
 }
@@ -177,25 +215,48 @@ async function send(role,action,lifecycle=false){
  busy=true;render(state);q("message").textContent="Checking amplifier…";
  try{
  const r=await fetch(lifecycle?"/api/v1/lifecycle":"/api/v1/control",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({target:role,action,revision:rev}),signal:AbortSignal.timeout(4500)});
+ if(e===epoch&&r.status===401){endSession("Session ended. Check the amplifier before retrying.");return;}
  const j=await r.json();if(e===epoch)q("message").textContent=j.result||j.error||"Unconfirmed";
  }catch(_){if(e===epoch)q("message").textContent="Outcome unconfirmed. Check equipment before retrying.";}
- finally{if(e===epoch){busy=false;render(null);}}
+ finally{if(e===epoch){busy=false;render(null);poll(++epoch);}}
 }
 q("both").onclick=()=>send("AB","standby");
-async function revoke(t){if(accountMode&&t){try{await fetch("/api/v1/auth/logout",{method:"POST",headers:{Authorization:"Bearer "+t},signal:AbortSignal.timeout(3000)});}catch(_){}}}
+async function revoke(t){
+ if(!accountMode||!t)return true;
+ try{
+  const r=await fetch("/api/v1/auth/logout",{method:"POST",headers:{Authorization:"Bearer "+t},cache:"no-store",keepalive:true,signal:AbortSignal.timeout(3000)});
+  return r.ok;
+ }catch(_){return false;}
+}
+function endSession(message){
+ const prior=token;
+ epoch++;token="";busy=false;
+ q("token").value="";q("username").value="";
+ render(null);showAccess();
+ q("message").textContent=message;
+ return prior;
+}
 q("auth").onsubmit=async e=>{
- e.preventDefault();if(accountMode===null)return;
- if(digestMode){await revoke(token);location.reload();return;}
- const prior=token;token="";busy=false;const current=++epoch;render(null);q("login").disabled=true;
+ e.preventDefault();if(accountMode===null||token||q("login").disabled)return;
+ if(digestMode){location.reload();return;}
+ const current=++epoch;render(null);q("login").disabled=true;
  let secret=q("token").value;q("token").value="";q("message").textContent="Connecting…";
  try{
-  await revoke(prior);
   const next=accountMode?await passwordProof(q("username").value,secret):secret.trim();
   if(current!==epoch){await revoke(next);return;}
-  token=next;poll(current);
+  if(!next)throw Error("Enter the station access token.");
+  token=next;showAccess();poll(current);
  }catch(err){if(current===epoch)q("message").textContent=err.message;}
  finally{secret="";q("login").disabled=false;}
 };
-q("logout").onclick=()=>{epoch++;const prior=token;token="";q("token").value="";busy=false;render(null);q("message").textContent="Disconnected.";revoke(prior);};
+q("logout").onclick=async()=>{
+ const prior=endSession("Disconnecting…"),current=epoch;
+ const ok=await revoke(prior);
+ if(current===epoch)q("message").textContent=!ok?"Disconnected here. Server sign-out is unconfirmed.":digestMode?"Disconnected. Close the private browser window to clear saved credentials.":"Disconnected.";
+};
+// A reload must release the previous slot. The station also enforces expiry.
+window.addEventListener("pagehide",()=>{
+ if(token||accountMode!==null)void revoke(endSession("Disconnected. Sign in again."));
+});
 render(null);authMode();
 </script></body></html>"""

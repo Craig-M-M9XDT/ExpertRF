@@ -2,7 +2,9 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 from remote_gateway import Gateway
-from remote_preferences import RemoteSettings, load_settings, save_settings
+from dataclasses import replace
+from pathlib import Path
+from remote_preferences import RemoteSettings, load_settings, preferences_path, save_settings
 from remote_digest import DigestAccount
 from remote_auth import account_path, load_account, save_account
 
@@ -20,6 +22,8 @@ class RemotePanel:
     def show(self,hidden=False):
         if self.window and self.window.winfo_exists():
             if not hidden:
+                if not self.gateway:
+                    self.refresh_login_label()
                 self.window.deiconify()
                 self.window.lift()
             return
@@ -118,46 +122,81 @@ class RemotePanel:
             self.login_label.set("Invalid login configuration • repair before start")
             self.copy_button.configure(state="disabled")
 
+    def _login_busy(self):
+        guard = getattr(self.desk, "remote_start_guard", None)
+        reason = guard() if guard else ""
+        if reason or self.gateway:
+            messagebox.showerror("Browser login", reason or "Stop the server before changing the login.",
+                                 parent=self.window)
+            return True
+        return False
+
+    def _reset_login_permissions(self):
+        """The account is shared by both views. Never transfer a saved grant."""
+        live = self if self.single else getattr(getattr(self.desk.monitor, "remote", None), "panel", None)
+        folder = Path(self.login_path or account_path()).parent
+        path = ((live.settings_path if live else None) or
+                (folder / "remote-single.json" if self.login_path else preferences_path(True)))
+        settings = load_settings(True, path)
+        # Revoke before replacing the account. If a write fails, keep the old login.
+        if live is not None:
+            live.revoke_grant()
+            if hasattr(live, "allow_recovery"):
+                live.allow_recovery.set(False)
+        else:
+            (folder / "live-browser-grant.json").unlink(missing_ok=True)
+        if settings.allow_recovery:
+            save_settings(replace(settings, allow_recovery=False), True, path)
+
     def configure_login(self):
-        if self.gateway:
+        if self._login_busy():
             return
         try:
-            account=load_account(self.login_path)
-        except (ValueError,OSError):
-            account=None
-        choice=messagebox.askyesnocancel("Browser login",
-            "Yes: set or replace a local username/password (no PEM files).\nShort passwords are easy to guess; use a trusted LAN or encrypted VPN only.\n"
-            "No: remove browser account and return to temporary token mode.\n"
-            "Cancel: leave unchanged. Marcus's separate raw SPE connection is unaffected.",
-            parent=self.window,default="cancel")
+            account = load_account(self.login_path)
+        except (ValueError, OSError):
+            account = None
+        choice = messagebox.askyesnocancel("Browser login",
+            "Choose Yes to set or replace the local browser account. No certificate is required.\n"
+            "Choose No to remove the account and use a temporary token.\n\n"
+            "Changing the login clears saved browser, LCD, SmartSDR control and remote power "
+            "permissions for the single amplifier. Review them locally afterwards.\n"
+            "Cancel keeps the existing login and permissions.",
+            parent=self.window, default="cancel")
         if choice is None:
             return
         try:
-            if not choice:
-                if messagebox.askyesno("Remove browser login",
+            if choice:
+                username = simpledialog.askstring("Local account", "Username",
+                    initialvalue=account.username if account else "", parent=self.window)
+                if username is None:
+                    return
+                password = simpledialog.askstring("Local account",
+                    "Password (4–128 printable ASCII characters)\nUse a unique passphrase of 15 or more characters.",
+                    show="*", parent=self.window)
+                if password is None:
+                    return
+                confirm = simpledialog.askstring("Local account", "Confirm password", show="*", parent=self.window)
+                if confirm is None:
+                    return
+                if password != confirm:
+                    raise ValueError("Passwords do not match")
+                replacement = DigestAccount.create(username, password)
+            elif not messagebox.askyesno("Remove browser login",
                     "Remove the saved account? Browser access will use a fresh token on the next start.",
-                    parent=self.window,default="no"):
-                    from pathlib import Path
-                    Path(self.login_path or account_path()).unlink(missing_ok=True)
-                    if hasattr(self.desk,"revoke_browser_grant"): self.revoke_grant()
-                    self.refresh_login_label()
+                    parent=self.window, default="no"):
                 return
-            username=simpledialog.askstring("Local account","Username",initialvalue=account.username if account else "",parent=self.window)
-            if username is None:
+            # Modal dialogs allow Tk to service pending automatic server starts.
+            if self._login_busy():
                 return
-            password=simpledialog.askstring("Local account","Password (4–10 characters; letters, numbers or both)",show="*",parent=self.window)
-            if password is None:
-                return
-            confirm=simpledialog.askstring("Local account","Confirm password",show="*",parent=self.window)
-            if confirm is None:
-                return
-            if password != confirm:
-                raise ValueError("Passwords do not match")
-            save_account(DigestAccount.create(username,password),self.login_path)
+            self._reset_login_permissions()
+            if choice:
+                save_account(replacement, self.login_path)
+            else:
+                Path(self.login_path or account_path()).unlink(missing_ok=True)
             self.refresh_login_label()
-            self.status.set("Browser account saved locally • server stopped")
-        except (ValueError,OSError) as exc:
-            messagebox.showerror("Browser login",str(exc),parent=self.window)
+            self.status.set("Login updated • server stopped • review local control permissions")
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Browser login", str(exc), parent=self.window)
 
     def enroll(self):
         if self.gateway:

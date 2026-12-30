@@ -43,7 +43,7 @@ def enroll(directory,role,port):
 
 def configure_login(directory):
     username=input("Local username: ").strip()
-    password=getpass.getpass("Local password (4–10 characters; letters, numbers or both): ")
+    password=getpass.getpass("Local password (4–128 printable ASCII characters, prefer 15+): ")
     if password!=getpass.getpass("Confirm password: "):
         raise ValueError("Passphrases do not match")
     account=DigestAccount.create(username,password)

@@ -26,7 +26,7 @@ class DigestTests(unittest.TestCase):
                 token=login.signin("a",proof(login.challenge("a"),password=password),"GET","/")
                 self.assertTrue(login.authorized("a",token))
                 login.close()
-        for password in ("","123","12345678901","ab\nc","abéc"):
+        for password in ("","123","X" * 129,"ab\nc","abéc"):
             with self.subTest(password=password):
                 with self.assertRaises(ValueError):
                     DigestAccount.create(USER,password)

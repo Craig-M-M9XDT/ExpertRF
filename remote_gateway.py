@@ -4,6 +4,7 @@ Network threads never touch serial ports, Tk or Station. They consume immutable
 published snapshots and submit bounded, expiring requests to the owning thread.
 """
 from dataclasses import dataclass, field
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import ipaddress
 import json
@@ -52,6 +53,11 @@ class Ticket:
     done: threading.Event = field(default_factory=threading.Event)
     result: tuple = (503, "Request expired")
     cancelled: threading.Event = field(default_factory=threading.Event)
+
+    session_valid: Callable[[], bool] | None = field(default=None, repr=False)
+
+    def revoked(self):
+        return self.session_valid is not None and not self.session_valid()
 
     def finish(self, code, message):
         self.result = (code, message)
@@ -103,13 +109,13 @@ class RemoteHub:
             return None
         return item[1]
 
-    def submit(self, target, action, revision, *, raw=False, lifecycle=False):
+    def submit(self, target, action, revision, *, raw=False, lifecycle=False, session_valid=None):
         if (target not in (*AMPS, "AB") or action not in (RECOVERY_ACTIONS if lifecycle else ACTIONS if raw else (*ACTIONS,*BROWSER_MENU_ACTIONS))
                 or type(revision) is not int or (lifecycle and (raw or target not in AMPS))):
             return 400, "Invalid target, action or revision"
         if self.closed.is_set() or self.read() is None:
             return 503, "Station unavailable"
-        ticket = Ticket(target, action, revision, raw,lifecycle)
+        ticket = Ticket(target, action, revision, raw, lifecycle, session_valid=session_valid)
         try:
             self.requests.put_nowait(ticket)
         except queue.Full:
@@ -141,7 +147,7 @@ class RemoteHub:
             ticket, op, owner = self.pending
             disconnected = owner is not station or any(
                 station.links.get(r) is not link for r,link in op.links.items())
-            if (ticket.cancelled.is_set() or disconnected or now >= ticket.expires
+            if (ticket.revoked() or ticket.cancelled.is_set() or disconnected or now >= ticket.expires
                     or op.cancelled.is_set() or not self.control
                     or (ticket.raw and not self.raw_control)
                     or (ticket.action in BROWSER_MENU_ACTIONS and not getattr(station,"menu_enabled",False))):
@@ -215,6 +221,11 @@ class RemoteHub:
         try:
             ticket = self.requests.get_nowait()
         except queue.Empty:
+            return
+        # Sign-out or expiry may have happened while the request waited for
+        # the station owner. Check both ordinary keys and lifecycle operations.
+        if ticket.revoked():
+            ticket.finish(401, "Session ended before dispatch")
             return
         permit = ({r:v["actions"] for r,v in lifecycle.items()} if ticket.lifecycle else
                   raw_controls if ticket.raw else controls)
@@ -449,7 +460,16 @@ class APIHandler(BaseHTTPRequestHandler):
         if lifecycle and (not self.server.login or not self.server.hub.lifecycle_enabled):
             self.result(403,{"error":"Station recovery requires username/password login and local authorization"})
             return
-        code,note = self.server.hub.submit(obj["target"],obj["action"],obj["revision"],lifecycle=lifecycle)
+        current = None
+        login = self.server.login
+        if login:
+            # Capture only login state, never the HTTP handler or connection.
+            peer = self.client_address[0]
+            token = self.headers.get("Authorization", "")[7:]
+            def current():
+                return login.authorized(peer, token)
+        code,note = self.server.hub.submit(obj["target"],obj["action"],obj["revision"],
+                                           lifecycle=lifecycle, session_valid=current)
         self.result(code, {"result": note})
 
 

@@ -24,7 +24,7 @@ Tk, no firmware editor. Single direct SPE USB amplifier (1.3K-FA, 1.5K-FA,
    Replace /dev/ttyUSB0 with the actual port. Enrollment checks real SPE
    status and records a unique USB VID/PID/serial. Subsequent discovery
    follows that identity even if the tty number changes. Unknown serial
-   devices are never probed. Choose a unique 4–10 character password (letters, numbers or both).
+   devices are never probed. Use a unique passphrase of at least 15 characters. The supported range is 4–128 printable ASCII characters.
    Short passwords are easy to guess; trusted LAN or VPN only. No PEM files.
 3. Start read-only:
    ```

@@ -1,7 +1,26 @@
 """Development CI: a missing graphical display is a failure, not a skip."""
+import gc
 import sys
 import tkinter as tk
 import unittest
+
+
+class DesktopResult(unittest.TextTestResult):
+    """Dispose of Tk reference cycles on the Tk owner thread between tests."""
+    collect_widgets = False
+
+    def startTest(self, test):
+        # The suite drops the previous TestCase after stopTest returns. Collect
+        # then, before the next test can start a network or USB worker. Tcl on
+        # macOS aborts if a worker ends up finalising a dead interpreter.
+        if self.collect_widgets:
+            gc.collect()
+        self.collect_widgets = getattr(sys.modules.get(type(test).__module__), "tk", None) is tk
+        super().startTest(test)
+
+    def stopTestRun(self):
+        gc.collect()
+        super().stopTestRun()
 
 
 def main():
@@ -11,7 +30,7 @@ def main():
               f"{root.tk.call('info', 'patchlevel')}")
     finally:
         root.destroy()
-    result = unittest.TextTestRunner(verbosity=2).run(
+    result = unittest.TextTestRunner(verbosity=2, resultclass=DesktopResult).run(
         unittest.defaultTestLoader.discover("."))
     permitted = {"Local owner-supplied packages required",
                  "Set M9XDT_COLLECTION to your local fixture folder"}
@@ -22,7 +41,7 @@ def main():
     if unexpected:
         print("Unexpected skipped tests:", unexpected)
     # Windows does not define the POSIX-only virtual serial test.
-    minimum = 284 if sys.platform == "win32" else 285
+    minimum = 320 if sys.platform == "win32" else 321
     return int(not result.wasSuccessful() or bool(unexpected) or result.testsRun < minimum)
 
 

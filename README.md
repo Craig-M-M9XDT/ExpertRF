@@ -1,4 +1,8 @@
-# M9XDT AmpSuite v5.1.1
+# M9XDT AmpSuite v5.2.0-rc1
+
+This development branch tests single-amplifier remote operation and sign-in. Read the [candidate guide](START-HERE-5.2.md) and [remote settings](docs/REMOTE-PREVIEW.md) before testing. Physical verification is pending.
+
+## Published version
 
 **[Download v5.1.1 for Windows, macOS and Linux](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.1.1)** · [v5.1.1 release notes](RELEASE-5.1.1.md) · [Model test results](docs/VERIFICATION.md)
 

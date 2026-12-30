@@ -24,8 +24,8 @@ class DigestAccount:
         from remote_auth import NAME
         if not NAME.fullmatch(username):
             raise ValueError("Username: 1–64 letters, numbers, . _ @ or -")
-        if not 4<=len(password)<=10 or any(not 32<=ord(c)<=126 for c in password):
-            raise ValueError("Password must be 4–10 characters (letters, numbers or common symbols)")
+        if not 4<=len(password)<=128 or any(not 32<=ord(c)<=126 for c in password):
+            raise ValueError("Password must be 4–128 printable ASCII characters")
         return cls(username,digest(f"{username}:{REALM}:{password}"))
     def tls_context(self):
         return None

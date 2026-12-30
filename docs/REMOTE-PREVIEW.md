@@ -1,14 +1,15 @@
-# AmpSuite Remote — Test 7 development preview
+# AmpSuite Remote 5.2.0-rc1
 
-Based on AmpSuite v5.1.1 and the dual-amplifier development branch
-`849ef99e8e07e545104e72a2ffad39df8f8da5e3`. No release or main changes.
-The Remote… button is available directly on both **Live amplifier** and **Dual USB**.
-Live amplifier uses its existing USB/LAN connection (one amplifier, TCP 4001);
-Dual USB can expose one or two amplifiers. No second serial connection is opened.
-The original 1K-FA legacy RS-232 protocol is not supported for remote operation.
-The firmware editor remains unchanged.
+Start in **Live amplifier → Remote…** for one amplifier. Use one of the
+1.3K-FA, 1.5K-FA or 2K-FA models for browser control and SmartSDR tests.
+The single view uses its existing USB or LAN connection and one optional
+SmartSDR listener. Test 7 settings and browser logins remain compatible.
+Changing or removing the local account clears the remembered single-amp
+control, LCD, SmartSDR control and power permissions. Approve these again
+at the station only when ready. The original 1K-FA is outside remote support.
+Taurus remote control is outside the scope of this candidate.
 
-## First test (no hardware)
+## Optional simulator check using the existing Dual USB demo
 
 1. Start AmpSuite, open **Dual USB**, choose the 1.3K or 2K-FA demo.
    For the 2K demo select the two simulated ports, then Connect both.
@@ -53,7 +54,7 @@ port-forward this service or the raw TCP endpoints to the public internet.
 In temporary-token mode HTTP tokens and raw SPE data are plaintext on
 the underlying network. Use an isolated trusted LAN or encrypted VPN.
 Username/password login uses SHA-256 Digest without PEM files; HTTP and raw SPE are unencrypted. A changing station assignment/paired selection revokes
-control permission, and the default is always monitoring only.
+control permission, and a new installation starts in monitoring mode.
 The token is random per server start, not saved or included in URLs.
 
 ### Persistent settings (Test 5)
@@ -63,16 +64,16 @@ port, trusted SmartSDR peer IPv4 and SPE A/B TCP ports in local user
 configuration. Use **Save connection settings**, or start successfully
 to save. Default ports remain 8787, 4001 and 4002; custom SPE TCP ports
 (including 7388) are supported. The dialog displays the active ports.
-Single-amplifier auto start and auto reconnect are optional persisted settings. Ordinary control and session tokens are not restored. Explicit lifecycle authorization can be saved separately. Temporary token text is masked; copy deliberately when needed.
+Single-amplifier auto start and auto reconnect are optional persisted settings. Only explicitly remembered permissions can return after USB verification. Session tokens expire or end when the server stops. Temporary token text is masked; copy deliberately when needed.
 
 ### Username/password login (no PEM files)
 
 Stop the remote server, choose **Configure browser login**, and set a
-local username and a unique 4–10 character password. Letters only,
-numbers only, mixed letters/numbers, and common symbols are accepted.
+local username and a unique passphrase, preferably 15 or more characters.
+The supported range is 4–128 printable ASCII characters.
 Short passwords are easy to guess (including from a captured digest);
 use a trusted LAN or encrypted VPN only, not an internet-facing listener.
-Previously saved longer passwords still work until replaced.
+Existing saved verifiers continue to work.
 There are no certificate/key prompts. If you previously set up Test 4's
 HTTPS login, replace the account with your chosen password. The old
 HTTPS account still works as configured until you replace it.
@@ -148,12 +149,10 @@ https://documents.roskosch.de/smartsdr-ios/index.html#amplifier
 https://documents.roskosch.de/smartsdr-mac/index.html#amplifier
 
 Enter the SmartSDR device's specific LAN or VPN IPv4 address in the
-optional SmartSDR client field in AmpSuite. This enables the two
-source-IP-restricted raw TCP listeners: A = 4001 and B = 4002.
+optional SmartSDR client field in AmpSuite. The Live view opens one source-IP-restricted TCP listener (default 4001). Dual USB also offers a second listener (default 4002).
 In SmartSDR choose Tools → Amplifier → SPE Expert → Network (TCP).
 Enter the AmpSuite host IP and **4001** for A or **4002** for B.
-Open the panel and connect. The Live amplifier screen exposes only port 4001. The official driver is single-amplifier,
-so use one selected port in SmartSDR; the AmpSuite browser shows both.
+Open the panel and connect. If you customised the port, use the number shown on the station. Select the matching single port in SmartSDR.
 The raw bridge accepts both the standard 6-byte SPE status poll and the
 8-byte poll sent by Marcus's SmartSDR client (55 55 55 01 90 90 0D 0A).
 One optional CR/LF terminator is consumed after each six-byte frame,
