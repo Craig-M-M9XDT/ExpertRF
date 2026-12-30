@@ -14,7 +14,7 @@ from band_order import segment_key
 from analogue_meters import AnalogueMeter, meter_readings, DEMO_STATUS, rf_reading
 from platform_ui import serial_field, ui_font
 from meter_samples import MeterSamples
-from meter_scales import LEVELS, display_status, level_labels, power_face, temperature_face
+from meter_scales import LEVELS, STANDBY_SCALES, display_status, level_labels, power_face, temperature_face
 from display_updates import DisplayUpdates
 from status_diagnostics import StatusHistory, meanings
 from amp_menu import AmpMenu
@@ -426,8 +426,14 @@ class Monitor:
         self.export_serial_log.grid(row=6, column=0, columnspan=2, sticky="w", pady=8)
         options.columnconfigure(1, weight=1)
         self.meter_demo = tk.BooleanVar(value=False)
-        self.temp_scale = ttk.Combobox(options, state="readonly", width=15,
-                                      values=TEMP_SCALES)
+        scales = ttk.Frame(options)
+        self.temp_scale = ttk.Combobox(scales, state="readonly", width=13, values=TEMP_SCALES)
+        self.temp_scale.pack(side="left")
+        ttk.Label(scales, text="Standby scale").pack(side="left", padx=(16, 6))
+        self.standby_scale = ttk.Combobox(scales, state="readonly", width=8, values=STANDBY_SCALES)
+        self.standby_scale.set(self.appearance.standby_scale)
+        self.standby_scale.pack(side="left")
+        self.standby_scale.bind("<<ComboboxSelected>>", self.change_display)
         self.temp_scale.set(self.appearance.temp_scale)
         self.temp_scale.bind("<<ComboboxSelected>>", self.change_display)
         self.rf_mode = ttk.Combobox(options, values=RF_MODES,
@@ -450,7 +456,7 @@ class Monitor:
                                              ("Meter motion", self.motion),
                                              ("Return after TX", self.return_time),
                                              ("RF display mode", self.rf_mode),
-                                             ("Temperature scale", self.temp_scale))):
+                                             ("Temperature scale", scales))):
             ttk.Label(options, text=label).grid(row=row, column=0, sticky="w", padx=(0, 16), pady=4)
             widget.grid(row=row, column=1, sticky="w", pady=4)
         self.demo_button = ttk.Checkbutton(options, text="Preview meters (offline only)",
@@ -1099,6 +1105,7 @@ class Monitor:
 
     def apply_appearance(self):
         self.meter_layout.set(self.appearance.layout)
+        self.standby_scale.set(self.appearance.standby_scale)
         for meter in self.meters:
             meter.set_appearance(self.appearance, self.wallpaper)
         self.change_display()
@@ -1109,6 +1116,7 @@ class Monitor:
         self.return_time.configure(state="readonly" if FRAME_RATES[self.appearance.motion] else "disabled")
         self.appearance.rf_mode = self.rf_mode.get()
         self.appearance.temp_scale = self.temp_scale.get()
+        self.appearance.standby_scale = self.standby_scale.get()
         self.refresh_meters()
         try:
             save_appearance(self.appearance)
@@ -1162,8 +1170,10 @@ class Monitor:
             source[0], source[5] = self.demo_model.get(), self.demo_codes[self.demo_level.get()]
             if self.demo_drive.get():
                 source[1] = "Standby"
-            face = power_face(source)
-            source[4] = str(round(face.watts * ((.2 + .12*wave) if face.drive else (.49 + .22*wave))))
+            face = power_face(source, self.appearance.standby_scale)
+            # Switching drive scales must not change the simulated exciter.
+            watts = 40 + 24*wave if face.drive else face.watts * (.49 + .22*wave)
+            source[4] = str(round(watts))
             source[10] = 1.28+.18*wave
             source[11] = 1.55+.25*wave
             voltage = {"LOW": 32, "HALF": 30, "MID": 38, "FULL": 44, "MAX": 48}[face.level]
@@ -1193,7 +1203,9 @@ class Monitor:
             low, combiner = (f"{int(v)}{unit}" if v.isdecimal() else "—" for v in self.extra_temps)
             extra = f"Lower sink {low}   •   Combiner {combiner}"
         self.ui_updates.configure(self.sink_temperatures, text=extra)
-        readings = list(meter_readings(source, self.temp_scale.get()) if demo or readings is None else readings)
+        if demo or readings is None:
+            readings = meter_readings(source, self.temp_scale.get(), standby_scale=self.appearance.standby_scale)
+        readings = list(readings)
         if demo:
             avg, peak = (40, 65) if face.drive else (round(face.watts*.45), round(face.watts*.72))
             peaks = [peak, 1.48, voltage+1, peak/(voltage*.65), 1.88, temp+2]
@@ -1206,7 +1218,8 @@ class Monitor:
         if source and source[2]=="TX" and mode!="Instant":
             selected = avg if mode.startswith("AVG") else peak
             title = "RF OUTPUT • AVG" if mode.startswith("AVG") else "RF OUTPUT • PEP PROXY"
-            readings[0] = rf_reading(source, selected, title, "No samples")
+            readings[0] = rf_reading(source, selected, title, "No samples",
+                                     standby_scale=self.appearance.standby_scale)
         fps = FRAME_RATES[self.appearance.motion]
         duration = RETURN_TIMES[self.appearance.return_time]
         previous = self.motion_context
@@ -1234,7 +1247,7 @@ class Monitor:
 
     def display(self, data, error, observed_at=None):
         stamp = time.monotonic() if observed_at is None else observed_at
-        readings = meter_readings(data, self.temp_scale.get())
+        readings = meter_readings(data, self.temp_scale.get(), standby_scale=self.appearance.standby_scale)
         self.samples.add(data, readings, stamp)
         self.latest = data
         self.extra_temps = ()
@@ -1257,7 +1270,7 @@ class Monitor:
         self.refresh_controls()
         self.refresh_meters(readings=readings)
         legacy = bool(data and data[0] == LEGACY_MODEL)
-        face = power_face(data)
+        face = power_face(data, self.appearance.standby_scale)
         self.ui_updates.configure(self.readout_titles[4], text="DRIVE W" if face.drive else "OUT W")
         self.ui_updates.configure(self.readout_titles[10], text="SWR (STBY)" if legacy else "ATU SWR")
         self.ui_updates.configure(self.readout_titles[14], text="TEMP °C" if legacy else "TEMP")
@@ -1294,7 +1307,10 @@ class Monitor:
             result = None
             while not feed["events"].empty():
                 if key == "amp" and result is not None and result[1] is not None:
-                    self.samples.add(result[1],meter_readings(result[1],self.temp_scale.get()),result[0])
+                    settings = getattr(self, "appearance", None)
+                    gauges = meter_readings(result[1], self.temp_scale.get(),
+                                            standby_scale=getattr(settings, "standby_scale", "Auto"))
+                    self.samples.add(result[1], gauges, result[0])
                 result = feed["events"].get()
                 if result[3] and key == "amp":
                     if isinstance(result[3],tuple):

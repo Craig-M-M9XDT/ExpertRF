@@ -197,8 +197,9 @@ class RemoteHub:
                 raw[r] = (cap.monotonic, cap.frame)
             displayed = display_status(s, cap, link.sample.stamp)
             amps[r] = dict(zip(FIELDS, displayed))
-            face = power_face(s)
             appearance = getattr(getattr(station, "monitor", None), "appearance", None)
+            drive_scale = getattr(appearance, "standby_scale", getattr(station, "standby_scale", "Auto"))
+            face = power_face(s, drive_scale)
             ranges, unit = remote_ranges(s[0], getattr(appearance, "temp_scale", "As reported"))
             amps[r].update(level_label=face.level, rf_scale_w=face.watts, rf_drive=face.drive,
                            meter_ranges=ranges, temperature_unit=unit)

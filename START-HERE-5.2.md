@@ -8,7 +8,11 @@ No amplifier firmware change is needed.
 
 With the amplifier disconnected, open **Settings → Front panel**. Tick
 **Preview meters**, choose a model and level, then select **Done**. Tick
-**Standby** to see the radio's drive meter in place of the PA output. Try
+**Standby** to see the radio's drive meter. Set **Standby scale** to
+**100 W** or **200 W**. The default **Auto** follows the panel, normally
+200 W and 50 W for smaller modern units reporting band 11. This setting
+is saved locally and only affects the display. Operate still follows the
+amplifier model and level. Try
 Analogue, Segmented bars and RAG fade. Preview figures are simulated.
 When connected, AmpSuite uses the reported model, band and level. The scale
 endpoints are display markings only. An over-range reading keeps its number.

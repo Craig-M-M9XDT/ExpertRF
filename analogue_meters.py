@@ -65,16 +65,16 @@ def make_reading(title, ticks, value, unit="", decimals=0, *, missing="No readin
     return MeterReading(title, ticks, value, f"{value:.{decimals}f}{suffix}", note)
 
 
-def rf_reading(status, watts, title="RF OUTPUT", missing="No reading"):
+def rf_reading(status, watts, title="RF OUTPUT", missing="No reading", *, standby_scale="Auto"):
     """Instant, average, sample peak and trail all use watts."""
-    face = power_face(status)
+    face = power_face(status, standby_scale)
     if face.drive:
         title = title.replace("OUTPUT", "DRIVE")
     decimals = 1 if status and status[0] == "1K-FA" else 0
     return make_reading(title, face.ticks, watts, "W", decimals, missing=missing)
 
 
-def meter_readings(status, temperature_scale="As reported"):
+def meter_readings(status, temperature_scale="As reported", *, standby_scale="Auto"):
     """Convert telemetry fields to display values without changing the data."""
     tx = bool(status and status[2] == "TX")
     unavailable = "Offline" if not status else "No reading"
@@ -91,7 +91,7 @@ def meter_readings(status, temperature_scale="As reported"):
         voltage = voltage if voltage else None
         current = current if current else None
     return (
-        rf_reading(status, status[4] if status else None, missing=unavailable),
+        rf_reading(status, status[4] if status else None, missing=unavailable, standby_scale=standby_scale),
         make_reading("SWR (STANDBY)" if legacy else "ATU SWR",
                      ANTENNA_SWR if legacy else ATU_SWR,
                      status[10] if tx and (not legacy or status[1] == "Standby") else None,

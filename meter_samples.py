@@ -27,8 +27,9 @@ class MeterSamples:
         if status[0] != self.model:
             self.clear()
             self.model = status[0]
-        # A peak or average from MAX must not appear on the smaller LOW face.
-        context = (status[1], status[3], status[5], readings[0].ticks)
+        # Reset on real signal changes. A display-only Standby preference
+        # keeps the same samples and rescales their positions in watts.
+        context = (status[1], status[3], status[5])
         if self.rf_context != context:
             self.power.clear()
             self.trails[0].clear()

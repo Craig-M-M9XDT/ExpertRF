@@ -1,5 +1,6 @@
 """Loopback Chromium check against a simulated 2K-FA and the real Live worker."""
 from pathlib import Path
+from types import SimpleNamespace
 import shutil
 import sys
 from unittest.mock import patch
@@ -59,6 +60,8 @@ def exercise(browser, digest):
         meter = page.locator(".card:visible")
         expect(meter.locator(".scale")).to_have_text("Drive · 0–200 W")
         expect(meter.locator(".power")).to_have_text("RX")
+        case.change(lambda: setattr(case.monitor, "appearance", SimpleNamespace(standby_scale="100 W")))
+        expect(meter.locator(".scale")).to_have_text("Drive · 0–100 W")
         case.change(lambda: setattr(case.port, "mode", "O"))
         expect(meter.locator(".scale")).to_have_text("0–600 W")
         case.change(lambda: setattr(case.bench, "case", "TX sample"))
@@ -71,6 +74,7 @@ def exercise(browser, digest):
         hidden = meter.locator(".fill").evaluate("el => parseFloat(el.style.clipPath.split(' ')[1])")
         assert abs(hidden - 100*(1-1850/2400)) < .01
         assert not page.locator(".card:visible button:enabled").count()
+        case.change(lambda: setattr(case.monitor.appearance, "standby_scale", "200 W"))
         case.change(lambda: setattr(case.port, "mode", "S"))
         case.change(lambda: setattr(case.bench, "case", "Standby"))
         expect(meter.locator(".scale")).to_have_text("Drive · 0–200 W")

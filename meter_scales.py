@@ -31,6 +31,7 @@ LEVELS = {
     "1.0K-Taurus": {"L": 500, "M": 1000},
     "1K-FA": {"L": 600, "H": 1200},
 }
+STANDBY_SCALES = ("Auto", "100 W", "200 W")
 FOUR_METRES = {"L": 200, "M": 400, "H": 800}
 PA_VOLTS = (0, 15, 30, 45, 60)
 PA_AMPS = (0, 12.5, 25, 37.5, 50)
@@ -47,7 +48,7 @@ def level_labels(model):
     return {"L": "LOW", "M": "MID", "H": "MAX"}
 
 
-def power_face(status):
+def power_face(status, standby_scale="Auto"):
     if not status:
         return PowerFace("—", 1500)
     model, level = status[0], status[5]
@@ -59,7 +60,10 @@ def power_face(status):
         # The smaller modern units have a separate 4 m input range.
         four = status[3] == "11" and model not in ("2K-FA", "1K-FA")
         name = level_labels(model).get(level, level)
-        return PowerFace(name, 50 if four else 200, drive=True)
+        end = 50 if four else 200
+        if standby_scale in ("100 W", "200 W"):
+            end = int(standby_scale.split()[0])
+        return PowerFace(name, end, drive=True)
     if not levels or level not in levels:
         # The ambiguous 10K ID and unexpected level codes must not be
         # promoted to a verified setting. Keep the raw code on screen.

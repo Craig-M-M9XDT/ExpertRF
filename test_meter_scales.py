@@ -131,3 +131,27 @@ class ScaleMatrix(unittest.TestCase):
                         self.assertEqual(rf.ticks, (0,12.5,25,37.5,50) if band=="11" and key!="20K"
                                          else (0,50,100,150,200))
                         self.assertEqual(rf_reading(s,7,"RF OUTPUT • AVG").title,"RF DRIVE • AVG")
+
+    def test_standby_override_changes_only_the_drive_face_on_every_family(self):
+        from meter_scales import LEVELS
+        for model, levels in LEVELS.items():
+            for code, full in levels.items():
+                s = list(DEMO_STATUS)
+                s[0],s[1],s[4],s[5] = model,"Standby","125",code
+                for scale, end in (("100 W",100),("200 W",200),("Auto",200),("unknown",200)):
+                    with self.subTest(model=model, code=code, scale=scale):
+                        original = tuple(s)
+                        reading = meter_readings(s, standby_scale=scale)[0]
+                        self.assertEqual(reading.title,"RF DRIVE")
+                        self.assertEqual(reading.value,125)
+                        self.assertEqual(reading.ticks,tuple(end*i/4 for i in range(5)))
+                        self.assertEqual(reading.note,"Outside scale" if end==100 else "")
+                        self.assertEqual(tuple(s), original)
+                        operate = list(s)
+                        operate[1] = "Operate"
+                        self.assertEqual(meter_readings(operate, standby_scale=scale)[0].ticks[-1],full)
+                if model not in ("1K-FA","2K-FA"):
+                    s[3] = "11"
+                    self.assertEqual(power_face(s).watts,50)
+                    self.assertEqual(power_face(s,"100 W").watts,100)
+                    self.assertEqual(power_face(s,"200 W").watts,200)

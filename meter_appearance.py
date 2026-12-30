@@ -3,6 +3,7 @@ from dataclasses import dataclass, asdict, field
 from pathlib import Path
 import json
 from platform_ui import appearance_path
+from meter_scales import STANDBY_SCALES
 import re
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
@@ -35,6 +36,7 @@ class Appearance:
     return_time: str = "Gentle (1.2 s)"
     rf_mode: str = "Instant"
     temp_scale: str = "As reported"
+    standby_scale: str = "Auto"
 
     @classmethod
     def from_dict(cls, data):
@@ -57,7 +59,8 @@ class Appearance:
             out.layout = data["layout"]
         for key, choices in (("motion", tuple(FRAME_RATES)), ("return_time", tuple(RETURN_TIMES)),
                              ("rf_mode", RF_MODES),
-                             ("temp_scale", TEMP_SCALES)):
+                             ("temp_scale", TEMP_SCALES),
+                             ("standby_scale", STANDBY_SCALES)):
             if data.get(key) in choices:
                 setattr(out, key, data[key])
         return out

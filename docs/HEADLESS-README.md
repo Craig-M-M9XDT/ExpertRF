@@ -30,6 +30,10 @@ Tk, no firmware editor. Single direct SPE USB amplifier (1.3K-FA, 1.5K-FA,
    ```
    python3 ampsuite_headless.py serve
    ```
+   To choose the browser drive scale, add `--standby-scale 100` or
+   `--standby-scale 200` to the serve command. The default `auto` follows
+   the panel. The choice affects Standby readings only. It sends no command.
+
    The server prints its selected private IPv4 URL (default port 8787)
    and advertises _ampsuite._tcp.local using DNS-SD on the selected interface.
    Open the printed URL from a browser; its Digest prompt requests the

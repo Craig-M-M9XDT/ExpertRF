@@ -114,6 +114,14 @@ class LiveRemoteTests(TestCase):
         self.change(lambda:self.hub.set_controls(True,True))
         self.wait(lambda:"power" in (self.hub.read() or {}).get("allowed",{}).get("A",()))
 
+    def test_standby_display_preference_is_visible_without_any_remote_permission(self):
+        for setting,limit in (("100 W",100),("200 W",200),("Auto",200)):
+            self.change(lambda: setattr(self.monitor,"appearance",SimpleNamespace(standby_scale=setting)))
+            self.wait(lambda: (self.hub.read()["amplifiers"]["A"] or {}).get("rf_scale_w")==limit)
+            self.assertEqual(self.state()["amplifiers"]["A"]["rf_scale_w"],limit)
+            self.assertFalse(self.hub.control)
+            self.assertFalse(self.port.keys)
+
     def test_native_live_session_is_single_and_reuses_one_worker(self):
         state=self.state()
         self.assertTrue(state["single"])

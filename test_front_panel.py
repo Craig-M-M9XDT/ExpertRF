@@ -795,6 +795,12 @@ class PanelWorkflow(unittest.TestCase):
         self.assertEqual(m.meters[0].reading.ticks[-1], 200)
         self.assertTrue(m.demo_level.instate(["disabled"]))
         self.assertIsNone(m.meters[3].reading.value)
+        with patch("live_amp.math.sin", return_value=0), patch("live_amp.save_appearance"):
+            for scale, end in (("100 W",100), ("200 W",200)):
+                m.standby_scale.set(scale)
+                m.change_display()
+                self.assertEqual(m.meters[0].reading.value,40)
+                self.assertEqual(m.meters[0].reading.ticks[-1],end)
         m.display(DEMO_STATUS, "")
         self.assertFalse(m.meter_demo.get())
         self.assertTrue(m.demo_drive_button.instate(["disabled"]))
@@ -814,3 +820,28 @@ class PanelWorkflow(unittest.TestCase):
         m.disconnected("Offline")
         self.assertEqual(m.sink_temperatures.cget("text"),"")
         self.assertIsNone(m.meters[-1].reading.value)
+
+    def test_standby_scale_updates_without_reconnecting_or_changing_watts(self):
+        m = self.m
+        m.motion.set("Instant (no animation)")
+        self.assertEqual(tuple(m.standby_scale.cget("values")), ("Auto","100 W","200 W"))
+        s = list(DEMO_STATUS)
+        s[1],s[4] = "Standby","60"
+        with patch("live_amp.save_appearance") as saved:
+            m.display(tuple(s), "")
+            for mode in ("Instant","AVG (samples)","PEP proxy (sample peak)"):
+                m.rf_mode.set(mode)
+                for scale, expected in (("100 W",.6), ("200 W",.3), ("Auto",.3)):
+                    m.standby_scale.set(scale)
+                    m.standby_scale.event_generate("<<ComboboxSelected>>")
+                    self.root.update()
+                    self.assertEqual(saved.call_args.args[0].standby_scale,scale)
+                    self.assertEqual(m.meters[0].position,expected)
+                    self.assertEqual(m.meters[0].reading.readout,"60 W")
+                    self.assertEqual(m.latest,tuple(s))
+                    self.assertEqual(m.samples.values(time.monotonic()),(60,60))
+            m.standby_scale.set("100 W")
+            m.change_display()
+            m.display(DEMO_STATUS,"")
+            self.assertEqual(m.meters[0].reading.ticks[-1],1000)
+            self.assertFalse(self.amp.keys)

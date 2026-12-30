@@ -34,6 +34,15 @@ class AppearanceTests(unittest.TestCase):
             self.assertEqual(invalid.accents[:2],["#00B4D8","#112233"])
             self.assertEqual(invalid.image_strength,60)
 
+    def test_standby_range_roundtrip_and_old_or_invalid_settings(self):
+        with TemporaryDirectory() as directory:
+            target = Path(directory)/"appearance.json"
+            for value in ("100 W","200 W","Auto"):
+                save_appearance(Appearance(standby_scale=value),target)
+                self.assertEqual(load_appearance(target).standby_scale,value)
+        for data in ({}, {"standby_scale":"500 W"}, {"standby_scale":100}, {"standby_scale":[]}):
+            self.assertEqual(Appearance.from_dict(data).standby_scale,"Auto")
+
     def test_rag_fade_preferences_roundtrip(self):
         with TemporaryDirectory() as directory:
             target = Path(directory)/"appearance.json"

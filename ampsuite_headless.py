@@ -70,6 +70,8 @@ def run(args,stop):
     fixed=private_nonloop(args.bind) if args.bind!="auto" else None
     if account: account.tls_context()  # Invalid certificate cannot silently downgrade.
     station=HeadlessStation(known,allow=args.allow_power)
+    scale = getattr(args, "standby_scale", "auto")
+    station.standby_scale = "Auto" if scale == "auto" else scale + " W"
     gateway=ad=None
     next_check=0.
     last_error=""
@@ -130,6 +132,8 @@ def main(argv=None):
     s.add_argument("--spe-a",type=int,default=4001);s.add_argument("--spe-b",type=int,default=4002)
     s.add_argument("--name")
     s.add_argument("--no-mdns",action="store_true")
+    s.add_argument("--standby-scale", choices=("auto","100","200"), default="auto",
+                   help="Display the Standby drive meter in watts without changing amplifier settings")
     s.add_argument("--allow-power",action="store_true",help="Explicit locally authorized authenticated power/connection actions")
     s.add_argument("--allow-controls",action="store_true",help="Ordinary authenticated front-panel control")
     s.add_argument("--allow-raw-control",action="store_true",help="Additional raw SPE control for approved peer")

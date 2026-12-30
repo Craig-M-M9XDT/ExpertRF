@@ -72,8 +72,8 @@ class RFBar(tk.Canvas):
         self.data = None
         self.bind("<Configure>", self.redraw)
 
-    def show(self, status):
-        values = (power_face(status),status[2],status[4]) if status else None
+    def show(self, status, standby_scale="Auto"):
+        values = (power_face(status, standby_scale),status[2],status[4]) if status else None
         if values != self.data:
             self.data = values
             self.redraw()
@@ -188,7 +188,7 @@ class AmpCard:
         self.port.configure(state="disabled" if busy else "readonly")
         self.connect.configure(text="Closing…" if closing else ("Disconnect" if busy else "Connect "+r))
         enable(self.connect,not closing)
-        self.rf.show(status)
+        self.rf.show(status, self.desk.standby_scale())
         set_text(self.model, ("Expert "+status[0]) if status else ("Checking…" if busy else "No amplifier"))
         state = status[2]+"   /   "+status[1].upper() if status else ("WAIT" if busy else "OFFLINE")
         fault = status and status[15]!="N / N"
@@ -808,8 +808,12 @@ class DualDesk:
         return (all(r in links and links[r].sample for r in AMPS) and
                 abs(links["A"].sample.stamp-links["B"].sample.stamp)<=.6)
 
+    def standby_scale(self):
+        return getattr(getattr(self.monitor, "appearance", None), "standby_scale", "Auto")
+
     def tick(self):
         self.timer=None
+        self.station.standby_scale = self.standby_scale()
         chunks=self.station.pump()
         self.remote.tick()
         if not self.bench:
@@ -823,7 +827,7 @@ class DualDesk:
                 self.save(newly)
                 if any(r in newly for r in AMPS):
                     self.say("SPE status received. Use Display on each card to check the physical assignment. Disconnect both before swapping.")
-        state=(id(self.station), tuple(self.station.current().items()),tuple(self.station.notes.items()),
+        state=(id(self.station), self.station.standby_scale, tuple(self.station.current().items()),tuple(self.station.notes.items()),
                tuple(self.station.links),tuple(self.station.closing),self.station.group_note,
                tuple(bool(link.pending) for link in self.station.links.values()), self.station.received,
                self.station.contacts.state(time.monotonic()),self.samples_aligned())
