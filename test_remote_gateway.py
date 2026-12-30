@@ -187,10 +187,12 @@ class RemoteTests(unittest.TestCase):
         other=Gateway(port=0,raw_peer="127.0.0.2",raw_ports=(0,0))
         try:
             with socket.create_connection(other.raw_addresses["A"],timeout=2) as sock:
-                sock.sendall(REQUEST)
                 try:
+                    sock.sendall(REQUEST)
                     self.assertEqual(sock.recv(80),b"")
-                except ConnectionResetError:
+                except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+                    # Windows may abort an intentionally rejected connection.
+                    # An actual reply or timeout is still a test failure.
                     pass
         finally:
             other.close()
