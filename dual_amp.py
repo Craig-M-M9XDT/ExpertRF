@@ -14,7 +14,7 @@ import time
 from amp_connection import (COMMANDS, EMPTY, Endpoint, control_allowed, open_endpoint,
                             read_status, _press_once)
 from status_diagnostics import StatusHistory, StatusCapture
-from live_amp import telemetry_interval
+from telemetry_cadence import telemetry_interval
 from platform_ui import appearance_path
 
 AMPS = ("A", "B")
@@ -325,7 +325,7 @@ class Operation:
 
 
 class Link:
-    def __init__(self, role, device, opener, settings):
+    def __init__(self, role, device, opener, settings, wake_opener=None):
         self.role, self.device = role, device
         self.stop = threading.Event()
         self.events = queue.Queue(64)
@@ -333,6 +333,7 @@ class Link:
         self.pending = self.sample = None
         self.history = StatusHistory(f"Amp {role} / {device.port}")
         self.opened = False
+        self.wake_opener = wake_opener
         self.started = time.monotonic()
         self.worker = threading.Thread(name=f"station-{role}", target=self._run,
                                        args=(opener, settings), daemon=True)
@@ -351,7 +352,8 @@ class Link:
     def _run(self, opener, settings):
         port = op = None
         try:
-            port = opener(self.device, settings)
+            port = (self.wake_opener(self.device,self.stop,self.history) if self.wake_opener
+                    else opener(self.device, settings))
             if self.stop.is_set():
                 return
             self._post("open", None)
@@ -413,8 +415,8 @@ class Station:
     def busy(self, role):
         return role in self.links or role in self.closing
 
-    def connect(self, role, device, settings=DEFAULTS):
-        if role not in ROLES or self.busy(role) or not device:
+    def connect(self, role, device, settings=DEFAULTS, *, wake_opener=None):
+        if role not in ROLES or self.busy(role) or not device or (wake_opener and role not in AMPS):
             raise ValueError("Choose an unused device for this connection.")
         others = {r:link.device for r,link in {**self.links, **self.closing}.items()}
         validate_choices({**others,role:device})
@@ -422,7 +424,7 @@ class Station:
             serial_settings(settings)
             self.contacts, self.received = Contacts(), 0
         self.notes[role] = "Opening port…" if role=="CO1" else "Identifying amplifier…"
-        self.links[role] = Link(role, device, self.listener if role=="CO1" else self.amp_opener, settings)
+        self.links[role] = Link(role, device, self.listener if role=="CO1" else self.amp_opener, settings,wake_opener)
         if role in AMPS:
             self.histories[role] = self.links[role].history
 
@@ -550,7 +552,7 @@ class Station:
             last = link.sample.stamp if link.sample else link.started
             if not link.worker.is_alive() and link.events.empty():
                 self.disconnect(role,"Port closed")
-            elif role in AMPS and time.monotonic()-last>3:
+            elif role in AMPS and time.monotonic()-last>(25 if link.wake_opener and link.sample is None else 3):
                 self.disconnect(role,"No fresh SPE status. Check the USB port.")
         return chunks
 

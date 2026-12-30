@@ -1,0 +1,15 @@
+[Unit]
+Description=M9XDT AmpSuite single-amplifier headless station
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/ampsuite-headless
+ExecStart=/usr/bin/python3 %h/ampsuite-headless/ampsuite_headless.py serve
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

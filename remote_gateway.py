@@ -17,6 +17,8 @@ import time
 from amp_connection import COMMANDS, REQUEST, LOCAL_NETWORKS
 from dual_amp import AMPS, DUAL_MODELS, MAX_AGE, paired_fields, pair_summary
 from remote_auth import PasswordLogin
+from remote_digest import DigestAccount, DigestLogin
+from station_recovery import RECOVERY_ACTIONS
 
 HTTP_PORT = 8787
 SPE_PORTS = (4001, 4002)
@@ -44,6 +46,7 @@ class Ticket:
     action: str
     revision: int
     raw: bool
+    lifecycle: bool = False
     expires: float = field(default_factory=lambda: time.monotonic()+MAX_WAIT)
     done: threading.Event = field(default_factory=threading.Event)
     result: tuple = (503, "Request expired")
@@ -63,6 +66,7 @@ class RemoteHub:
         self.closed = threading.Event()
         self.control = False
         self.raw_control = False
+        self.lifecycle_enabled = False
         self.revision = 0
         self.signature = None
         self.published = None
@@ -98,13 +102,13 @@ class RemoteHub:
             return None
         return item[1]
 
-    def submit(self, target, action, revision, *, raw=False):
-        if (target not in (*AMPS, "AB") or action not in ACTIONS
-                or type(revision) is not int):
+    def submit(self, target, action, revision, *, raw=False, lifecycle=False):
+        if (target not in (*AMPS, "AB") or action not in (RECOVERY_ACTIONS if lifecycle else ACTIONS)
+                or type(revision) is not int or (lifecycle and (raw or target not in AMPS))):
             return 400, "Invalid target, action or revision"
         if self.closed.is_set() or self.read() is None:
             return 503, "Station unavailable"
-        ticket = Ticket(target, action, revision, raw)
+        ticket = Ticket(target, action, revision, raw,lifecycle)
         try:
             self.requests.put_nowait(ticket)
         except queue.Full:
@@ -148,12 +152,20 @@ class RemoteHub:
                 self.pending = None
 
         states = station.current(now)
-        controls = self._controls(station, states) if not self.pending else {}
-        raw_controls = self._controls(station, states, True) if not self.pending else {}
+        recovery=getattr(station,"recovery",{})
+        lifecycle={role:owner.snapshot() for role,owner in recovery.items()}
+        lifecycle_busy=any(owner.action for owner in recovery.values())
+        for item in lifecycle.values():
+            if not self.lifecycle_enabled or self.pending or lifecycle_busy:
+                item["actions"]=[]
+        controls = self._controls(station, states) if not self.pending and not lifecycle_busy else {}
+        raw_controls = self._controls(station, states, True) if not self.pending and not lifecycle_busy else {}
         sig = (id(station), station.paired, bool(simulated), self.control, self.raw_control,
                tuple((r, id(station.links[r]), paired_fields(s)) for r,s in states.items()),
                tuple((r, tuple(a)) for r,a in controls.items()),
-               tuple((r, tuple(a)) for r,a in raw_controls.items()))
+               tuple((r, tuple(a)) for r,a in raw_controls.items()),
+               tuple((r,tuple(a["actions"]),a["usb_present"],a["connected"],a["busy"])
+                     for r,a in lifecycle.items()))
         if sig != self.signature:
             self.revision += 1
             self.signature = sig
@@ -182,6 +194,7 @@ class RemoteHub:
         data = {"api": 1, "revision": self.revision, "simulation": bool(simulated),
                 "paired": station.paired, "single": bool(getattr(station,"single",False)), "control_enabled": self.control,
                 "amplifiers": amps, "allowed": controls, "raw_allowed": raw_controls,
+                "lifecycle":lifecycle,
                 "pair": {"note": pair_note, "reported_sum_w": total, "difference_w": delta}}
         with self.lock:
             self.published = (now, data)
@@ -197,10 +210,24 @@ class RemoteHub:
             ticket = self.requests.get_nowait()
         except queue.Empty:
             return
-        permit = raw_controls if ticket.raw else controls
+        permit = ({r:v["actions"] for r,v in lifecycle.items()} if ticket.lifecycle else
+                  raw_controls if ticket.raw else controls)
         if (ticket.cancelled.is_set() or now >= ticket.expires or
                 ticket.revision != self.revision or ticket.action not in permit.get(ticket.target, ())):
             ticket.finish(409, "State changed, control disabled or command unavailable")
+            return
+        if ticket.lifecycle:
+            try:
+                recovery[ticket.target].start(ticket.action)
+            except (ValueError,OSError) as exc:
+                ticket.finish(409,str(exc))
+                return
+            self.revision+=1
+            self.signature=None
+            with self.lock:
+                self.published=None
+                self.raw_frames={}
+            ticket.finish(202,"Request accepted • monitor station status; never repeat an uncertain power command")
             return
         try:
             op = station.issue(ticket.target, ticket.action, expires=ticket.expires)
@@ -217,6 +244,7 @@ class RemoteHub:
 
     def close(self):
         self.closed.set()
+        self.lifecycle_enabled=False
         self.set_controls(False)
         if self.pending:
             ticket,_,_ = self.pending
@@ -288,9 +316,11 @@ class APIHandler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # Do not log URLs, credentials or private station telemetry.
 
-    def send_body(self, code, body, kind="application/json"):
+    def send_body(self, code, body, kind="application/json", *, challenge=None):
         self.send_response(code)
         self.send_header("Content-Type", kind)
+        if challenge:
+            self.send_header("WWW-Authenticate",challenge)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -321,9 +351,24 @@ class APIHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             from remote_dashboard import HTML
-            self.send_body(200, HTML.encode("utf-8"), "text/html; charset=utf-8")
+            if isinstance(self.server.login,DigestLogin):
+                login=self.server.login
+                peer=self.client_address[0]
+                token=login.signin(peer,self.headers.get("Authorization",""),"GET","/")
+                if not token:
+                    challenge=login.challenge(peer)
+                    self.send_body(401 if challenge else 429,b"Sign in to AmpSuite. Trusted LAN or encrypted VPN only.",
+                                   "text/plain; charset=utf-8",challenge=challenge)
+                    return
+                page=HTML.replace('let token=""', 'let token='+json.dumps(token),1)
+                self.send_body(200,page.encode("utf-8"),"text/html; charset=utf-8")
+            else:
+                self.send_body(200, HTML.encode("utf-8"), "text/html; charset=utf-8")
         elif self.path == "/api/v1/auth/mode":
-            self.result(200,{"password":bool(self.server.login)})
+            mode={"password":bool(self.server.login)}
+            if isinstance(self.server.login,DigestLogin):
+                mode["digest"]=True
+            self.result(200,mode)
         elif self.path == "/api/v1/status":
             if self.authorized():
                 data = self.server.hub.read()
@@ -352,6 +397,9 @@ class APIHandler(BaseHTTPRequestHandler):
                 login.logout(peer,token[7:])
             self.result(200,{"result":"Disconnected"})
             return
+        if isinstance(login,DigestLogin):
+            self.result(403,{"error":"Open the dashboard and use the browser username/password prompt"})
+            return
         try:
             n=int(self.headers.get("Content-Length","0"))
             if not 0<n<=1024 or self.headers.get_content_type()!="application/json":
@@ -374,7 +422,8 @@ class APIHandler(BaseHTTPRequestHandler):
         if self.path in ("/api/v1/auth/start","/api/v1/auth/finish","/api/v1/auth/logout"):
             self.auth_post()
             return
-        if self.path != "/api/v1/control":
+        lifecycle=self.path=="/api/v1/lifecycle"
+        if self.path != "/api/v1/control" and not lifecycle:
             self.result(404, {"error": "Not found"})
             return
         if not self.authorized():
@@ -391,7 +440,10 @@ class APIHandler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError, OSError):
             self.result(400, {"error": "Invalid control request"})
             return
-        code,note = self.server.hub.submit(obj["target"],obj["action"],obj["revision"])
+        if lifecycle and (not self.server.login or not self.server.hub.lifecycle_enabled):
+            self.result(403,{"error":"Station recovery requires username/password login and local authorization"})
+            return
+        code,note = self.server.hub.submit(obj["target"],obj["action"],obj["revision"],lifecycle=lifecycle)
         self.result(code, {"result": note})
 
 
@@ -459,15 +511,16 @@ class RawHandler(socketserver.BaseRequestHandler):
 
 class Gateway:
     """A stopped gateway is discarded; start a new one with a new access token."""
-    def __init__(self, host="127.0.0.1", port=HTTP_PORT, raw_peer=None, raw_ports=SPE_PORTS, *, roles=AMPS, account=None):
+    def __init__(self, host="127.0.0.1", port=HTTP_PORT, raw_peer=None, raw_ports=SPE_PORTS, *, roles=AMPS, account=None, lifecycle=False):
         host = private_address(host)
         peer = private_address(raw_peer) if raw_peer else None
         if not isinstance(port,int) or not 0 <= port <= 65535:
             raise ValueError("Invalid HTTP port")
         self.hub = RemoteHub()
+        self.hub.lifecycle_enabled=bool(account and lifecycle)
         self.servers = []
         self.threads = []
-        self.login = PasswordLogin(account) if account else None
+        self.login = (DigestLogin(account) if isinstance(account,DigestAccount) else PasswordLogin(account)) if account else None
         try:
             tls = account.tls_context() if account else None
             server = APIHTTP((host,port), APIHandler)

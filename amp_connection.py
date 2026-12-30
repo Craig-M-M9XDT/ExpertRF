@@ -124,7 +124,7 @@ USB_WAKE_EXPERIMENTAL_MODELS = frozenset({"1.5K-Taurus", "1.0K-Taurus"})
 USB_WAKE_MODELS = frozenset({"1.3K-FA", "1.5K-FA", "2K-FA"}) | USB_WAKE_EXPERIMENTAL_MODELS
 
 
-def open_woken_endpoint(endpoint, stop, status_trace=None, *, expected_model):
+def open_woken_endpoint(endpoint, stop, status_trace=None, *, expected_model, opener=None):
     """One explicitly requested modern SPE USB pulse, then verify and hand off.
 
     Caller must already have identified this direct USB amplifier and
@@ -132,7 +132,8 @@ def open_woken_endpoint(endpoint, stop, status_trace=None, *, expected_model):
     """
     if endpoint.transport != "USB" or expected_model not in USB_WAKE_MODELS or stop.is_set():
         raise ValueError("USB wake unavailable or cancelled")
-    port = open_endpoint(endpoint)
+    opener = opener or open_endpoint
+    port = opener(endpoint)
     try:
         # Ronald Panetta WB2WGH's Node-RED sequence; Adrian relayed it.
         if stop.wait(.3):
@@ -162,7 +163,7 @@ def open_woken_endpoint(endpoint, stop, status_trace=None, *, expected_model):
         while not stop.is_set() and time.monotonic() < deadline:
             if verify is None:
                 try:
-                    verify = open_endpoint(endpoint)
+                    verify = opener(endpoint)
                 except OSError:
                     if stop.wait(.3):
                         break

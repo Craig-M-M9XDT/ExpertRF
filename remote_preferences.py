@@ -32,9 +32,12 @@ class RemoteSettings:
     peer: str = ""
     amp_a_port: int = SPE_PORTS[0]
     amp_b_port: int = SPE_PORTS[1]
+    auto_serve: bool = False
+    auto_reconnect: bool = False
+    allow_recovery: bool = False
 
     @classmethod
-    def validated(cls, host, http_port, peer, amp_a_port, amp_b_port, *, single=False):
+    def validated(cls, host, http_port, peer, amp_a_port, amp_b_port, auto_serve=False, auto_reconnect=False, allow_recovery=False, *, single=False):
         if not isinstance(host,str) or not isinstance(peer,str):
             raise ValueError("Enter a valid local or VPN IPv4 address")
         host = private_address(host)
@@ -43,7 +46,9 @@ class RemoteSettings:
         active = ports[:2] if single else ports
         if len(set(active)) != len(active):
             raise ValueError("Choose distinct browser and amplifier TCP ports")
-        return cls(host,ports[0],peer,ports[1],ports[2])
+        if any(type(v) is not bool for v in (auto_serve,auto_reconnect,allow_recovery)):
+            raise ValueError("Invalid recovery settings")
+        return cls(host,ports[0],peer,ports[1],ports[2],auto_serve and single,auto_reconnect and single,allow_recovery and single)
 
     def raw_ports(self, single):
         return (self.amp_a_port,) if single else (self.amp_a_port,self.amp_b_port)
@@ -54,7 +59,8 @@ def load_settings(single, path=None):
         obj = json.loads(Path(path or preferences_path(single)).read_text(encoding="utf-8"))
         # Explicit allowlist: file contents cannot enable listening or controls.
         return RemoteSettings.validated(*(obj[k] for k in
-            ("host","http_port","peer","amp_a_port","amp_b_port")),single=single)
+            ("host","http_port","peer","amp_a_port","amp_b_port")),
+            *(obj.get(k,False) for k in ("auto_serve","auto_reconnect","allow_recovery")),single=single)
     except (ValueError, TypeError, KeyError, OSError, OverflowError):
         return RemoteSettings()
 

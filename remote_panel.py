@@ -1,9 +1,10 @@
 """Local-only opt-in and visibility for the AmpSuite remote gateway."""
 import tkinter as tk
-from tkinter import ttk, messagebox, simpledialog, filedialog
+from tkinter import ttk, messagebox, simpledialog
 from remote_gateway import Gateway
 from remote_preferences import RemoteSettings, load_settings, save_settings
-from remote_auth import Account, account_path, load_account, save_account
+from remote_digest import DigestAccount
+from remote_auth import account_path, load_account, save_account
 
 
 class RemotePanel:
@@ -16,12 +17,14 @@ class RemotePanel:
         self.settings_path = settings_path
         self.login_path = login_path
 
-    def show(self):
+    def show(self,hidden=False):
         if self.window and self.window.winfo_exists():
-            self.window.deiconify()
-            self.window.lift()
+            if not hidden:
+                self.window.deiconify()
+                self.window.lift()
             return
         w = self.window = tk.Toplevel(self.desk.page)
+        if hidden: w.withdraw()
         w.title("AmpSuite Remote • development preview")
         w.protocol("WM_DELETE_WINDOW", w.withdraw)
         w.resizable(True, False)
@@ -48,7 +51,22 @@ class RemotePanel:
             entry.grid(row=row,column=1,sticky="ew",padx=(10,0))
             self.inputs.append(entry)
         row=len(fields)
-        ttk.Label(frame,text="Use a trusted LAN or encrypted VPN. Do not forward these ports to the internet. SPE TCP is not encrypted by AmpSuite. Browser password login requires trusted HTTPS.",wraplength=550,justify="left").grid(row=row,column=0,columnspan=2,sticky="w",pady=8)
+        self.auto_serve=tk.BooleanVar(w,saved.auto_serve)
+        self.auto_reconnect=tk.BooleanVar(w,saved.auto_reconnect)
+        self.allow_recovery=tk.BooleanVar(w,saved.allow_recovery)
+        if self.single and hasattr(self.desk,"enroll_usb"):
+            enroll_button=ttk.Button(frame,text="Enroll current verified USB amplifier",command=self.enroll)
+            enroll_button.grid(row=row,column=0,columnspan=2,sticky="w",pady=4)
+            self.inputs.append(enroll_button)
+            for offset,(label,var,command) in enumerate((
+                    ("Auto start server when AmpSuite opens",self.auto_serve,None),
+                    ("Auto reconnect enrolled USB (read-only)",self.auto_reconnect,None),
+                    ("Allow authenticated remote Connect / Power on / Power off",self.allow_recovery,self.confirm_recovery)),1):
+                cb=ttk.Checkbutton(frame,text=label,variable=var,command=command)
+                cb.grid(row=row+offset,column=0,columnspan=2,sticky="w",pady=2)
+                self.inputs.append(cb)
+            row+=4
+        ttk.Label(frame,text="Use a trusted LAN or encrypted VPN. Do not forward these ports to the internet. HTTP and SPE TCP are not encrypted by AmpSuite. Username/password login needs no PEM files.",wraplength=550,justify="left").grid(row=row,column=0,columnspan=2,sticky="w",pady=8)
         detail = ("Blank client IP disables raw TCP. Live amplifier USB/LAN only; original 1K-FA remote support is not available."
                   if self.single else "Blank client IP disables both raw TCP listeners.")
         ttk.Label(frame,text=detail,wraplength=550,justify="left").grid(row=row+1,column=0,columnspan=2,sticky="w")
@@ -83,7 +101,7 @@ class RemotePanel:
     def refresh_login_label(self):
         try:
             account=load_account(self.login_path)
-            self.login_label.set("HTTPS password-proof login configured" if account else "Temporary browser access token")
+            self.login_label.set("Username/password login configured" if account else "Temporary browser access token")
             self.copy_button.configure(state="disabled" if account else "normal")
         except (ValueError,OSError):
             self.login_label.set("Invalid login configuration • repair before start")
@@ -97,7 +115,7 @@ class RemotePanel:
         except (ValueError,OSError):
             account=None
         choice=messagebox.askyesnocancel("Browser login",
-            "Yes: set or replace a local account and trusted HTTPS certificate.\n"
+            "Yes: set or replace a local username/password (no PEM files).\n"
             "No: remove browser account and return to temporary token mode.\n"
             "Cancel: leave unchanged. Marcus's separate raw SPE connection is unaffected.",
             parent=self.window,default="cancel")
@@ -115,29 +133,47 @@ class RemotePanel:
             username=simpledialog.askstring("Local account","Username",initialvalue=account.username if account else "",parent=self.window)
             if username is None:
                 return
-            password=simpledialog.askstring("Local account","Passphrase (12–128 printable ASCII characters)",show="*",parent=self.window)
+            password=simpledialog.askstring("Local account","Password (12–128 printable ASCII characters)",show="*",parent=self.window)
             if password is None:
                 return
-            confirm=simpledialog.askstring("Local account","Confirm passphrase",show="*",parent=self.window)
+            confirm=simpledialog.askstring("Local account","Confirm password",show="*",parent=self.window)
             if confirm is None:
                 return
             if password != confirm:
-                raise ValueError("Passphrases do not match")
-            cert=filedialog.askopenfilename(title="Select trusted HTTPS certificate (PEM)",parent=self.window)
-            if not cert:
-                return
-            key=filedialog.askopenfilename(title="Select matching private key (PEM, unencrypted)",parent=self.window)
-            if not key:
-                return
-            save_account(Account.create(username,password,cert,key),self.login_path)
+                raise ValueError("Passwords do not match")
+            save_account(DigestAccount.create(username,password),self.login_path)
             self.refresh_login_label()
             self.status.set("Browser account saved locally • server stopped")
         except (ValueError,OSError) as exc:
             messagebox.showerror("Browser login",str(exc),parent=self.window)
 
+    def enroll(self):
+        if self.gateway:
+            return
+        if not messagebox.askyesno("Enroll amplifier",
+            "Remember the unique USB identity of the currently verified direct SPE amplifier? "
+            "Automatic reconnection will never send a wake or other physical key.",
+            parent=self.window,default="no"):
+            return
+        try:
+            self.desk.enroll_usb()
+            self.status.set("Verified amplifier enrolled locally")
+        except (ValueError,OSError,ImportError) as exc:
+            messagebox.showerror("Station recovery",str(exc),parent=self.window)
+
+    def confirm_recovery(self):
+        if self.allow_recovery.get():
+            if not messagebox.askyesno("Authorize station lifecycle commands",
+                "Permit the locally configured username/password account to explicitly connect, wake or power off the enrolled "
+                "amplifier, including after application restart if saved? Ensure RF/PTT interlocks and safe station "
+                "configuration. Automatic reconnect never changes power state. This permission does not enable raw "
+                "TCP power commands.",parent=self.window,default="no"):
+                self.allow_recovery.set(False)
+
     def connection_settings(self):
         return RemoteSettings.validated(self.host.get(),self.port.get(),self.peer.get(),
-                            self.amp_a_port.get(),self.amp_b_port.get(),single=self.single)
+                            self.amp_a_port.get(),self.amp_b_port.get(),self.auto_serve.get(),
+                            self.auto_reconnect.get(),self.allow_recovery.get(),single=self.single)
 
     def save_connection(self):
         if self.gateway:
@@ -149,28 +185,38 @@ class RemotePanel:
             return
         self.status.set("Saved locally • server stopped")
 
-    def start(self):
+    def start(self,quiet=False):
         if self.gateway:
             return
         guard = getattr(self.desk,"remote_start_guard",None)
         if guard and (reason := guard()):
-            messagebox.showerror("Remote server",reason,parent=self.window)
+            if quiet: self.status.set(reason)
+            else: messagebox.showerror("Remote server",reason,parent=self.window)
             return
         try:
             settings = self.connection_settings()
             account = load_account(self.login_path)
+            if settings.allow_recovery and not account:
+                raise ValueError("Configure a username/password browser login before enabling remote power")
+            prepare=getattr(self.desk,"prepare_recovery",None)
+            if prepare: prepare(settings)
             self.gateway = Gateway(settings.host,settings.http_port,settings.peer or None,
-                raw_ports=settings.raw_ports(self.single),roles=("A",) if self.single else ("A","B"),account=account)
-        except (ValueError,OSError) as exc:
-            messagebox.showerror("Remote server",str(exc),parent=self.window)
+                raw_ports=settings.raw_ports(self.single),roles=("A",) if self.single else ("A","B"),
+                account=account,lifecycle=settings.allow_recovery)
+        except (ValueError,OSError,ImportError) as exc:
+            stop_recovery=getattr(self.desk,"stop_recovery",None)
+            if stop_recovery: stop_recovery()
+            if quiet: self.status.set("Auto serve waiting: "+str(exc))
+            else: messagebox.showerror("Remote server",str(exc),parent=self.window)
             return
         try:
             save_settings(settings,self.single,self.settings_path)
         except OSError as exc:
-            messagebox.showwarning("Remote settings",
+            if quiet: self.status.set("Server started; settings could not be saved")
+            else: messagebox.showwarning("Remote settings",
                 "Server started, but settings could not be saved: "+str(exc),parent=self.window)
         self.token.set("" if self.gateway.login else self.gateway.hub.token)
-        self.login_label.set("HTTPS password-proof login" if self.gateway.login else "Temporary browser access token")
+        self.login_label.set("Username/password login" if self.gateway.login else "Temporary browser access token")
         self.copy_button.configure(state="disabled" if self.gateway.login else "normal")
         self.identity = self.station_identity()
         self.control.set(False)
@@ -193,6 +239,8 @@ class RemotePanel:
     def show_status(self):
         if self.gateway:
             label = "CONTROL ENABLED" if self.gateway.hub.control else "MONITOR ONLY"
+            if self.gateway.hub.lifecycle_enabled:
+                label += " • MANUAL CONNECT / POWER ENABLED"
             if self.desk.bench:
                 label += " • SIMULATION"
             self.desk.remote_button.configure(text="Remote • control" if self.gateway.hub.control else "Remote • monitor")
@@ -255,9 +303,12 @@ class RemotePanel:
         self.gateway.hub.tick(self.desk.station,simulated=bool(self.desk.bench))
 
     def stop(self):
+        if hasattr(self.desk,"auto_start_pending"): self.desk.auto_start_pending=False
         if self.gateway:
             self.gateway.close()
             self.gateway = None
+        stop_recovery=getattr(self.desk,"stop_recovery",None)
+        if stop_recovery: stop_recovery()
         if self.window and self.window.winfo_exists():
             if self.desk.remote_button.winfo_exists():
                 self.desk.remote_button.configure(text="Remote…")

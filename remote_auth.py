@@ -82,28 +82,40 @@ def load_account(path=None):
     except FileNotFoundError:
         return None
     try:
+        if data.get("mode") == "digest-sha256":
+            from remote_digest import DigestAccount
+            if not NAME.fullmatch(data["username"]) or not re.fullmatch(r"[0-9a-f]{64}",data["ha1"]):
+                raise ValueError
+            return DigestAccount(data["username"],data["ha1"])
+        if data.get("mode") not in (None,"scram-https"):
+            raise ValueError
         if not NAME.fullmatch(data["username"]) or data["iterations"] != ITERATIONS:
             raise ValueError
         if any(not isinstance(data[k],str) or not data[k] for k in ("cert","key")):
             raise ValueError
         return Account(data["username"],decode(data["salt"],24),decode(data["stored_key"],32),
                        decode(data["server_key"],32),data["cert"],data["key"])
-    except (KeyError,TypeError,ValueError) as exc:
+    except (KeyError,TypeError,ValueError,AttributeError) as exc:
         raise ValueError("Invalid local browser login configuration; repair it before starting") from exc
 
 
 def save_account(account, path=None):
     p=Path(path or account_path())
+    from remote_digest import DigestAccount
     account.tls_context()  # fail before replacing the prior valid settings
+    if isinstance(account,DigestAccount):
+        data={"mode":"digest-sha256","username":account.username,"ha1":account.ha1}
+    else:
+        data={"username":account.username,"iterations":ITERATIONS,
+              "salt":encode(account.salt),"stored_key":encode(account.stored_key),
+              "server_key":encode(account.server_key),"cert":account.cert,"key":account.key}
     p.parent.mkdir(parents=True,exist_ok=True)
     temp=None
     try:
         with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=p.parent,
                                          prefix=".remote-login-",delete=False) as f:
             temp=Path(f.name)
-            json.dump({"username":account.username,"iterations":ITERATIONS,
-                       "salt":encode(account.salt),"stored_key":encode(account.stored_key),
-                       "server_key":encode(account.server_key),"cert":account.cert,"key":account.key},f)
+            json.dump(data,f)
             f.flush()
             os.fsync(f.fileno())
         temp.replace(p)

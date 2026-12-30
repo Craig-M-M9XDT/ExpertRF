@@ -33,11 +33,12 @@ footer{color:#a8bacb;font-size:12px;margin-top:18px}
 <div id="message" role="status">Enter the temporary access token displayed in AmpSuite.</div>
 <div id="cards"></div>
 <section id="pair"><h2>Station</h2><div id="pairNote">No connection</div><button id="both" disabled>Standby both</button></section>
-<footer>Private LAN or VPN only. Reported telemetry is not measured external combiner output. No RF keying, tuning, wake or firmware commands are available.</footer>
+<footer>Private LAN or VPN only. Reported telemetry is not measured external combiner output. No RF keying, tuning or firmware commands are available. Station power actions require separate local authorization and authenticated login. HTTP is not encrypted; use an encrypted VPN for remote access.</footer>
 <script>
 const q=id=>document.getElementById(id);
 const fields=[["Band","band"],["TX antenna","antenna"],["Input","input"],["Level","level"],["ATU SWR","atu_swr"],["Antenna SWR","antenna_swr"],["ATU","atu"],["Bank","bank"],["PA volts","voltage"],["PA amps","current"],["Heatsink °C","heatsink"],["Warn / alarm","warning_alarm"],["Lower sink °C","lower_heatsink"],["Combiner °C","internal_combiner"],["RX antenna","rx_antenna"]];
 const actions=[["Standby","standby"],["Operate","operate"],["Level","power"],["Input","input"],["Antenna","antenna"],["Display","display"],["Light on","light_on"],["Light off","light_off"]];
+const lifecycleActions=[["Connect USB","connect"],["Power on","power_on"],["Power off","power_off"]];
 const cards={};
 for(const role of ["A","B"]){
  const c=document.createElement("article");c.className="card";
@@ -45,9 +46,14 @@ for(const role of ["A","B"]){
  const metrics={},buttons={};
  for(const [label,key] of fields){const d=document.createElement("div");d.className="metric";const t=document.createElement("span");t.textContent=label;const v=document.createElement("strong");v.textContent="—";d.append(t,v);c.querySelector(".metrics").append(d);metrics[key]=v;}
  for(const [label,key] of actions){const b=document.createElement("button");b.textContent=label;b.disabled=true;b.onclick=()=>send(role,key);c.querySelector(".keys").append(b);buttons[key]=b;}
- cards[role]={c,metrics,buttons};q("cards").append(c);
+ const recovery=document.createElement("section");recovery.hidden=true;
+ const recoveryNote=document.createElement("p");recoveryNote.className="muted";recovery.append(recoveryNote);
+ const recoveryKeys=document.createElement("div");recoveryKeys.className="keys";recovery.append(recoveryKeys);
+ const recoveryButtons={};
+ for(const [label,key] of lifecycleActions){const b=document.createElement("button");b.textContent=label;b.disabled=true;b.onclick=()=>send(role,key,true);recoveryKeys.append(b);recoveryButtons[key]=b;}
+ c.append(recovery);cards[role]={c,metrics,buttons,recovery,recoveryNote,recoveryButtons};q("cards").append(c);
 }
-let token="",state=null,epoch=0,busy=false,accountMode=null;
+let token="",state=null,epoch=0,busy=false,accountMode=null,digestMode=false;
 const enc=new TextEncoder();
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a)));
 const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -85,7 +91,15 @@ async function authMode(){
  try{
   const r=await fetch("/api/v1/auth/mode",{cache:"no-store",signal:AbortSignal.timeout(4000)});
   if(!r.ok)throw Error();
-  accountMode=!!(await r.json()).password;
+  const mode=await r.json();accountMode=!!mode.password;digestMode=!!mode.digest;
+  if(digestMode){
+   q("username").hidden=true;q("username").required=false;
+   q("token").hidden=true;q("token").required=false;
+   q("login").textContent="Sign in";q("login").disabled=false;
+   q("message").textContent="Username/password login • trusted LAN or encrypted VPN only";
+   if(token)poll(++epoch);
+   return;
+  }
   q("username").hidden=!accountMode;q("username").required=accountMode;
   q("token").placeholder=accountMode?"Local passphrase":"Access token from AmpSuite";
   q("token").autocomplete=accountMode?"current-password":"off";
@@ -106,6 +120,10 @@ function render(s){
   c.querySelector(".fill").style.width=limit&&a?.rx_tx==="TX"?Math.min(100,Math.max(0,Number(a.watts)/limit*100))+"%":"0%";
   for(const [,key] of fields)metrics[key].textContent=a?.[key]??"—";
   for(const [,key] of actions)buttons[key].disabled=busy||!s?.allowed?.[role]?.includes(key);
+  const rec=s?.lifecycle?.[role],card=cards[role];
+  card.recovery.hidden=!rec;
+  card.recoveryNote.textContent=rec?rec.model+" • "+(rec.usb_present?"USB present":"USB absent")+" • "+rec.note:"";
+  for(const [,key] of lifecycleActions)card.recoveryButtons[key].disabled=busy||!rec?.actions?.includes(key);
  }
  const p=s?.pair;
  q("pairNote").textContent=p?(p.note+(p.reported_sum_w===null?"":" • Reported sum "+p.reported_sum_w+" W • Difference "+p.difference_w+" W")):"No fresh station status";
@@ -124,13 +142,15 @@ async function poll(e){
  }catch(err){if(e!==epoch)return;render(null);q("message").textContent="Connection: "+err.message;}
  if(e===epoch&&token)setTimeout(()=>poll(e),220);
 }
-async function send(role,action){
- if(busy||!state?.allowed?.[role]?.includes(action))return;
+async function send(role,action,lifecycle=false){
+ if(busy||!(lifecycle?state?.lifecycle?.[role]?.actions:state?.allowed?.[role])?.includes(action))return;
+ if(lifecycle&&action==="power_on"&&!confirm("Confirm this enrolled amplifier has front-panel power OFF, rear mains ON, and RF drive/PTT disabled. Send ONE USB wake pulse?"))return;
+ if(lifecycle&&action==="power_off"&&!confirm("Confirm no RF drive/PTT and nobody is working on the amplifier. Switch it off from clear Standby RX?"))return;
  const rev=state.revision,e=epoch;
  if(action==="operate"&&!confirm("Confirm the station is in receive, antenna routing is correct and nobody is working on the equipment. Switch "+role+" to Operate?"))return;
  busy=true;render(state);q("message").textContent="Checking amplifier…";
  try{
- const r=await fetch("/api/v1/control",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({target:role,action,revision:rev}),signal:AbortSignal.timeout(4500)});
+ const r=await fetch(lifecycle?"/api/v1/lifecycle":"/api/v1/control",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({target:role,action,revision:rev}),signal:AbortSignal.timeout(4500)});
  const j=await r.json();if(e===epoch)q("message").textContent=j.result||j.error||"Unconfirmed";
  }catch(_){if(e===epoch)q("message").textContent="Outcome unconfirmed. Check equipment before retrying.";}
  finally{if(e===epoch){busy=false;render(null);}}
@@ -139,6 +159,7 @@ q("both").onclick=()=>send("AB","standby");
 async function revoke(t){if(accountMode&&t){try{await fetch("/api/v1/auth/logout",{method:"POST",headers:{Authorization:"Bearer "+t},signal:AbortSignal.timeout(3000)});}catch(_){}}}
 q("auth").onsubmit=async e=>{
  e.preventDefault();if(accountMode===null)return;
+ if(digestMode){await revoke(token);location.reload();return;}
  const prior=token;token="";busy=false;const current=++epoch;render(null);q("login").disabled=true;
  let secret=q("token").value;q("token").value="";q("message").textContent="Connecting…";
  try{

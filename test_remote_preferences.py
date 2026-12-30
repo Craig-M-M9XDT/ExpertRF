@@ -21,7 +21,7 @@ class RemotePreferenceTests(unittest.TestCase):
             self.assertEqual(single.raw_ports(True),(7388,))
             self.assertEqual(dual.raw_ports(False),(4001,4002))
             self.assertEqual(set(json.loads(preferences_path(True).read_text())),
-                             {"host","http_port","peer","amp_a_port","amp_b_port"})
+                             {"host","http_port","peer","amp_a_port","amp_b_port","auto_serve","auto_reconnect","allow_recovery"})
 
     def test_invalid_fields_do_not_replace_settings(self):
         with TemporaryDirectory() as d:

@@ -169,6 +169,14 @@ def app(*, smoke_test=False, skip_intro=False, dual_demo=None):
     if dual_demo:
         notebook.select(dual.page)
     shell.build_navigation(settings_command=monitor.open_settings)
+    # A saved opt-in may launch the monitor server without showing the dialog.
+    # Never start hardware or listeners in application/packager smoke tests.
+    if not smoke_test and not dual_demo:
+        from remote_preferences import load_settings
+        if load_settings(True).auto_serve:
+            from remote_single import SingleRemote
+            monitor.remote=SingleRemote(monitor)
+            monitor.remote.schedule_auto_start()
 
     def begin(_intro=None):
         root.deiconify()

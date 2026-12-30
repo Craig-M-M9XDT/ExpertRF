@@ -25,21 +25,8 @@ from amp_connection import (BACKLIGHT_KEYS, EMPTY, Endpoint, LEGACY_MODEL, UNVER
                             read_lcd, tune_context, tune_block_reason, open_endpoint, read_status,
                             perform_control, control_allowed, open_woken_endpoint, USB_WAKE_TIMEOUT, USB_WAKE_MODELS, USB_WAKE_EXPERIMENTAL_MODELS)
 
-POLL_INTERVAL = .2
-TX_POLL_INTERVAL = .125
-FAST_USB_MODELS = frozenset({"1.3K-FA", "1.5K-FA", "2K-FA"})
-
-
-def telemetry_interval(endpoint, status, elapsed):
-    """Experimental bounded fast TX sampling on responsive direct USB only.
-
-    Keep the established rate for RX, LAN, original 1K-FA, Taurus, errors and
-    slow links. All samples must still pass the existing full status parser.
-    """
-    if (endpoint.transport == "USB" and status and status[0] in FAST_USB_MODELS
-            and status[2] == "TX" and status[-1] == "N / N" and elapsed <= .075):
-        return TX_POLL_INTERVAL
-    return POLL_INTERVAL
+from usb_wake_memory import WakeMemory
+from telemetry_cadence import POLL_INTERVAL, TX_POLL_INTERVAL, FAST_USB_MODELS, telemetry_interval
 
 LEGACY_RECOVERING = "Recovering legacy status"
 
@@ -110,15 +97,33 @@ class TuneLight:
         self.screen_read(screen)
 
 
-def poll(stop, events, endpoint, controls, lights, status_trace=None, wake_model=None):
+def poll(stop, events, endpoint, controls, lights, status_trace=None, wake_model=None, endpoint_opener=None):
     port = None
     try:
         if endpoint:
             if wake_model is not None:
-                port, value = open_woken_endpoint(endpoint, stop, status_trace, expected_model=wake_model)
+                value=None
+                if endpoint_opener:
+                    # A remote wake is explicit, but don't pulse if the enrolled
+                    # amplifier already answers a normal status request.
+                    port=endpoint_opener(endpoint)
+                    try:
+                        try: value=read_status(port,status_trace)
+                        except ValueError: value=None
+                        if value is not None and value[0]!=wake_model:
+                            raise ValueError("Unexpected amplifier model before remote wake")
+                    finally:
+                        if value is None:
+                            port.close()
+                            port=None
+                if value is None:
+                    if endpoint_opener:
+                        port,value=open_woken_endpoint(endpoint, stop, status_trace, expected_model=wake_model,opener=endpoint_opener)
+                    else:
+                        port,value=open_woken_endpoint(endpoint, stop, status_trace, expected_model=wake_model)
                 events.put((time.monotonic(), value, f"Power on • fresh {wake_model} status verified", True))
             else:
-                port = open_endpoint(endpoint)
+                port = (endpoint_opener or open_endpoint)(endpoint)
             if isinstance(port, LegacyPort):
                 port.stop = stop
         due = time.monotonic()
@@ -245,7 +250,10 @@ class Monitor:
         self.feeds = {}
         self.retired = []
         self.endpoint = None
-        self.wake_endpoint = None  # Session-only evidence of a live supported direct USB model.
+        self.wake_endpoint = None  # Fresh session or uniquely identified previously verified device.
+        self.wake_memory = WakeMemory()
+        self.wake_scan_at = 0.
+        self.wake_recorded = None
         self.wake_model = None
         self.legacy_trace = None
         self.status_history = None
@@ -495,7 +503,9 @@ class Monitor:
                 meter.bind("<Configure>", self.resize_dashboard, add="+")
 
         self.build_status_diagnostics()
+        self.restore_wake(select=True)
         self.port_selection.trace_add("write", lambda *_: self.refresh_power_on())
+        self.refresh_power_on()
         self.settings_tabs.bind("<<NotebookTabChanged>>", lambda _: self.update_status_diagnostics())
         self.refresh_meters()
         panel.bind("<Destroy>", self.shutdown)
@@ -711,6 +721,24 @@ class Monitor:
             return
         webbrowser.open(f"http://{address}/")
 
+    def restore_wake(self, select=False):
+        if self.feeds.get("amp") or self.retired or self.transport.get() != "USB / serial":
+            return
+        try:
+            endpoint = self.wake_memory.resolve()
+        except (ImportError,OSError,ValueError):
+            endpoint = None
+        if endpoint:
+            if select or not self.port.get().strip():
+                self.port.set(endpoint.address)
+            if self.port.get().strip() == endpoint.address:
+                self.wake_endpoint, self.wake_model = endpoint,self.wake_memory.model
+            elif self.wake_model == self.wake_memory.model:
+                self.wake_endpoint = self.wake_model = None
+        elif self.wake_memory.identity:
+            # A saved identity must never permit a pulse on a reused COM number.
+            self.wake_endpoint = self.wake_model = None
+
     def can_wake(self):
         return bool(self.wake_endpoint and self.wake_endpoint.transport == "USB"
                     and self.wake_model in USB_WAKE_MODELS
@@ -723,6 +751,7 @@ class Monitor:
         self.ui_updates.enabled(self.power_on, self.can_wake())
 
     def request_power_on(self):
+        self.restore_wake()
         if not self.can_wake():
             return
         endpoint, model = self.wake_endpoint, self.wake_model
@@ -736,9 +765,20 @@ class Monitor:
             return
         if not self.can_wake() or self.wake_endpoint != endpoint or self.wake_model != model:
             return
-        self.begin_connection(endpoint, wake_model=model)
+        # Recheck stable USB identity on the worker immediately before every
+        # open, including verification after the pulse.
+        identity=self.wake_memory.identity
+        if identity and self.wake_memory.model==model:
+            def checked_open(request):
+                current=self.wake_memory.resolve()
+                if current != request or self.wake_memory.identity != identity:
+                    raise ValueError("Remembered USB amplifier is absent or changed")
+                return open_endpoint(request)
+            self.begin_connection(endpoint,wake_model=model,endpoint_opener=checked_open)
+        else:
+            self.begin_connection(endpoint, wake_model=model)
 
-    def start_feed(self, key, endpoint=None, wake_model=None):
+    def start_feed(self, key, endpoint=None, wake_model=None, endpoint_opener=None):
         # At most one pending key and one LCD read.
         stop, events, commands = threading.Event(), queue.SimpleQueue(), queue.Queue(maxsize=2)
         lights = queue.SimpleQueue()
@@ -747,7 +787,7 @@ class Monitor:
             self.status_history = (StatusHistory(endpoint.label)
                                    if endpoint and endpoint.transport in ("USB", "LAN") else None)
             trace = self.status_history
-        worker = threading.Thread(target=poll, args=(stop, events, endpoint, commands, lights, trace, wake_model), daemon=True)
+        worker = threading.Thread(target=poll, args=(stop, events, endpoint, commands, lights, trace, wake_model, endpoint_opener), daemon=True)
         self.feeds[key] = {"stop": stop, "events": events, "commands": commands,
                            "lights": lights, "stamp": time.monotonic(), "thread": worker,
                            "established": False, "wake": wake_model is not None}
@@ -761,12 +801,16 @@ class Monitor:
                 self.retired.append(feed["thread"])
 
     def disconnected(self, message):
+        if getattr(self,"remote",None) and hasattr(self.remote,"on_disconnect"):
+            self.remote.on_disconnect(message)
         self.tune_lit = False
         self.stop_feed("amp")
         if self.menu is not None:
             self.menu.close()
         self.endpoint = None
         if message.startswith("Unexpected amplifier model after USB wake"):
+            try: self.wake_memory.clear()
+            except OSError: pass
             self.wake_endpoint = None
             self.wake_model = None
         self.pending = None
@@ -789,6 +833,8 @@ class Monitor:
 
     def toggle_port(self):
         if "amp" in self.feeds:
+            if getattr(self,"remote",None) and hasattr(self.remote,"suspend"):
+                self.remote.suspend()
             self.disconnected("Offline")
             return
         if self.retired:
@@ -820,9 +866,11 @@ class Monitor:
             self.connection_error.configure(text=str(exc))
             self.open_settings(self.connection_tab)
             return
+        if getattr(self,"remote",None) and hasattr(self.remote,"resume_local"):
+            self.remote.resume_local(endpoint)
         self.begin_connection(endpoint)
 
-    def begin_connection(self, endpoint, wake_model=None):
+    def begin_connection(self, endpoint, wake_model=None, endpoint_opener=None):
         guard = getattr(self, "connection_guard", None)
         if guard and (reason := guard(endpoint)):
             self.connection_error.configure(text=reason)
@@ -834,9 +882,12 @@ class Monitor:
         if endpoint != self.wake_endpoint:
             self.wake_endpoint = None
             self.wake_model = None
+        self.wake_recorded = None
         self.endpoint = endpoint
         self.pending = "power_on" if wake_model else None
-        if wake_model:
+        if endpoint_opener:
+            self.start_feed("amp",endpoint,wake_model=wake_model,endpoint_opener=endpoint_opener)
+        elif wake_model:
             self.start_feed("amp", endpoint, wake_model=wake_model)
         else:
             self.start_feed("amp", endpoint)
@@ -1128,6 +1179,10 @@ class Monitor:
             eligible = self.endpoint.transport == "USB" and data[0] in USB_WAKE_MODELS
             self.wake_endpoint = self.endpoint if eligible else None
             self.wake_model = data[0] if eligible else None
+            if eligible and self.wake_recorded != (self.endpoint,data[0]):
+                self.wake_recorded = (self.endpoint,data[0])
+                try: self.wake_memory.remember(self.endpoint,data[0])
+                except (ImportError,OSError,ValueError): pass
         self.refresh_power_on()
         connected_label = "Connected • legacy stream (monitor only)" if self.legacy_streaming() else "Connected"
         if self.endpoint and self.endpoint.trace is not None and self.endpoint.trace.protocol_family:
@@ -1162,6 +1217,10 @@ class Monitor:
                                          foreground="#FF4D4D" if data and a != "N" else "#A7EAF3")
 
     def tick(self):
+        if not self.feeds.get("amp") and not self.retired and time.monotonic() >= self.wake_scan_at:
+            self.wake_scan_at = time.monotonic()+2.
+            self.restore_wake()
+            self.refresh_power_on()
         if self.retired:
             self.retired = [worker for worker in self.retired if worker.is_alive()]
             self.refresh_vendor_buttons()

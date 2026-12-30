@@ -1,4 +1,4 @@
-# AmpSuite Remote — Test 4 development preview
+# AmpSuite Remote — Test 5 development preview
 
 Based on AmpSuite v5.1.1 and the dual-amplifier development branch
 `849ef99e8e07e545104e72a2ffad39df8f8da5e3`. No release or main changes.
@@ -44,7 +44,7 @@ active tuning, TX, or stale status. Changing connection revokes authorization.
 For a physical test first verify each direct USB amplifier separately
 on Live amplifier or Dual USB, in receive, with RF drive/PTT disabled. Use one or two USB
 connections. Choose the computer's **specific private LAN or VPN IPv4
-address** in Remote. Start the server manually; it does not autostart.
+address** in Remote. Start the server manually, or opt in to single-amplifier auto serve.
 On another device open the displayed URL and enter its temporary token.
 For off-site access connect the client and station PC to the same
 trusted encrypted VPN (for example Tailscale). Bind to its private VPN
@@ -52,49 +52,61 @@ IPv4 address and permit only trusted clients in the VPN/firewall. Do not
 port-forward this service or the raw TCP endpoints to the public internet.
 In temporary-token mode HTTP tokens and raw SPE data are plaintext on
 the underlying network. Use an isolated trusted LAN or encrypted VPN.
-Optional browser password-proof mode requires HTTPS; raw SPE stays
-separate and unencrypted. A changing station assignment/paired selection revokes
+Username/password login uses SHA-256 Digest without PEM files; HTTP and raw SPE are unencrypted. A changing station assignment/paired selection revokes
 control permission, and the default is always monitoring only.
 The token is random per server start, not saved or included in URLs.
 
-### Persistent settings (Test 4)
+### Persistent settings (Test 5)
 
 Separate single and dual profiles retain the specific bind IPv4, browser
 port, trusted SmartSDR peer IPv4 and SPE A/B TCP ports in local user
 configuration. Use **Save connection settings**, or start successfully
 to save. Default ports remain 8787, 4001 and 4002; custom SPE TCP ports
 (including 7388) are supported. The dialog displays the active ports.
-No automatic start, authorization, session token or control state is
-restored. Temporary token text is masked; copy deliberately when needed.
+Single-amplifier auto start and auto reconnect are optional persisted settings. Ordinary control and session tokens are not restored. Explicit lifecycle authorization can be saved separately. Temporary token text is masked; copy deliberately when needed.
 
-### Optional browser password-proof login (development preview)
+### Username/password login (no PEM files)
 
-Stop the server and choose **Configure browser login**. Set a local
-username and strong 12–128 printable ASCII character passphrase, and
-select a trusted PEM certificate and matching unencrypted private key
-(protect that key locally). Browser login requires HTTPS and the browser
-must trust the certificate and use a matching hostname/IP. If you use
-a certificate for your VPN DNS name, replace the displayed IP in the
-HTTPS URL with that certificate's DNS name. Do not bypass certificate
-validation. Never expose either endpoint to the public Internet.
+Stop the remote server, choose **Configure browser login**, and set a
+local username and unique 12–128 printable ASCII character password.
+There are no certificate/key prompts. If you previously set up Test 4's
+HTTPS login, replace the account with your chosen password. The old
+HTTPS account still works as configured until you replace it.
+Open the displayed URL; the browser's standard HTTP Digest SHA-256
+prompt asks for username/password. The browser sends a one-use proof,
+not the password; the stored verifier is password-equivalent for this
+realm and must be kept private. The API session token is short-lived,
+peer-bound, in page memory, and revoked on Disconnect or server stop.
+The browser may retain its own login prompt credentials. Close the
+private browser window to clear these. Browser SHA-256 Digest support
+must be verified on the intended device; Marcus's SPE driver is separate.
 
-The browser derives and sends a one-time SCRAM-SHA-256 proof, not the
-password. The station persists only the username, salt, stored key,
-server key and certificate/key paths locally. The username and proof
-travel inside HTTPS; the session token is held only in the browser page
-and expires after one hour. Each challenge expires after 30 seconds
-and can be used only once. Account mode disables the old shared token
-login. Logout revokes its session; stopping the server revokes all.
-The account may be removed by a deliberate local action; this returns
-to temporary-token mode on the next start. Existing sessions are not
-changed by edits to stopped-server configuration until restart.
+HTTP Digest authenticates the client but does not encrypt traffic or
+verify the server. Use only an isolated trusted LAN or an encrypted
+VPN such as Tailscale. Never forward the ports to the Internet. Do not
+reuse an important password. The old HTTPS proof mode remains supported
+for existing accounts, but is not needed for new username/password setup.
 
-Marcus's raw SPE TCP driver has no password-proof mechanism. It remains
-restricted to the selected client IPv4, and ordinary control still needs
-separate local approval. Use a trusted encrypted VPN for remote SPE.
-This password-proof feature is experimental, not an independently
-audited general-purpose authentication service. Do not reuse a valuable
-password. Physical browser/iOS and certificate setup still need testing.
+### USB wake and automatic connection
+
+For an existing installation, power on manually once, connect the direct
+USB amplifier, wait for valid live status, then disconnect. AmpSuite
+remembers its unique USB VID/PID/serial and detected model locally. On a
+later startup the matched port is selected and **USB Power on** becomes
+available when no worker owns the port. A device without a stable unique
+USB identity requires fresh session verification; a reused COM number
+is not sufficient. The actual wake pulse is unchanged from the physical
+2K-FA test. Disable RF drive and PTT, ensure mains on and front panel off,
+then explicitly confirm the wake. Never retry an uncertain wake blindly.
+
+In Live → Remote, select **Enroll current verified USB amplifier** while
+connected. Save opt-in Auto start server and Auto reconnect USB; automatic
+retries request only status, never a wake or off command. For browser
+Connect / Power on / Power off use a configured account and explicitly
+authorize lifecycle commands locally. Power off requires fresh clear
+Standby RX; outcome must be checked physically. Manual disconnect or
+power off pauses automatic reconnection. Raw SPE TCP cannot issue these
+power commands. Headless Pi preview is single amplifier only.
 
 ## Marcus Roskosch SmartSDR for iOS / Mac
 
@@ -144,8 +156,7 @@ do not replay the request. Paired remote controls are intentionally
 limited to authenticated Standby-both after local authorization;
 combined readings are not measured CO1-2 output. Raw controls are disabled
 in paired mode. Incoming requests expire, and existing local fresh-state,
-warning/alarm and RX/TX checks remain authoritative. No remote PTT, tune,
-USB wake, power-off, firmware editor or protection bypass. Disconnect
+warning/alarm and RX/TX checks remain authoritative. No remote PTT, tune, firmware editor or protection bypass. USB wake and power-off are separately authorized lifecycle actions, never ordinary controls. Disconnect
 does not automatically switch amplifier mode or guarantee RF shutdown.
 
 ## Validation
