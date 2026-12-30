@@ -1,20 +1,20 @@
-# M9XDT AmpSuite 5.2.0-rc1
+# M9XDT ExpertRF 5.2.0
 
-Development build for testing one SPE Expert amplifier. Keep the published
-[v5.1.1 package](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.1.1) in a separate folder.
+Release build for testing one SPE Expert amplifier. Keep the published
+[v5.1.1 package](https://github.com/Craig-M-M9XDT/ExpertRF/releases/tag/v5.1.1) in a separate folder.
 No amplifier firmware change is needed.
 
 ## Preview the amplifier meters
 
 With the amplifier disconnected, open **Settings → Front panel**. Tick
 **Preview meters**, choose a model and level, then select **Done**. Tick
-**Standby** to see the radio's drive meter. Set **Standby scale** to
+**Standby** to see the radio's drive meter. Set **Standby / bypass RF scale** to
 **100 W** or **200 W**. The default **Auto** follows the panel, normally
 200 W and 50 W for smaller modern units reporting band 11. This setting
 is saved locally and only affects the display. Operate still follows the
 amplifier model and level. Try
 Analogue, Segmented bars and RAG fade. Preview figures are simulated.
-When connected, AmpSuite uses the reported model, band and level. The scale
+When connected, ExpertRF uses the reported model, band and level. The scale
 endpoints are display markings only. An over-range reading keeps its number.
 Set the temperature unit to match the panel. Modern status does not include
 the unit. The original 1K-FA is always shown in °C.
@@ -36,7 +36,7 @@ the separate SmartSDR TCP connection.
 5. Only after verifying the USB amplifier locally, enrol it and opt into the permissions you need. Browser control, LCD navigation, SmartSDR control and power actions have separate approvals. The SmartSDR listener accepts a specific client IP and does not use browser credentials.
 6. Check that Disconnect clears readings. Sign in again. Stop the local server and verify that the old session cannot control the amplifier. A lost connection does not switch off RF or put the amplifier into Standby.
 
-## What to confirm before public release
+## What to confirm during physical verification
 
 Record the OS, amplifier model, firmware, browser and transport. Compare the
 LCD and readings with the panel. With an operator present, confirm a single
@@ -46,9 +46,9 @@ and that revoking control prevents further actions. Do not repeat a command
 if its outcome is unclear. Never include a token, password or login file in
 a report.
 
-Taurus and original 1K-FA remote control remain outside this candidate.
+Taurus and original 1K-FA remote control remain outside this release.
 macOS builds are ad hoc signed. The Windows package has no publisher signature.
-For rollback, stop Remote, exit the candidate, and launch the previous
+For rollback, stop Remote, exit the release, and launch the previous
 package. Keep any local backup of settings private. Review permissions
 before restarting a remote service.
 

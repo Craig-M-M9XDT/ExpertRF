@@ -65,7 +65,7 @@ class LegacyTrace:
             lines = self._initial + list(self._lines)
             dropped = self._dropped
         return "\n".join((
-            f"M9XDT AmpSuite v{VERSION} — Original 1K-FA serial diagnostics",
+            f"M9XDT ExpertRF v{VERSION} — Original 1K-FA serial diagnostics",
             f"Platform: {platform.system()} {platform.release()}; Python {platform.python_version()}",
             f"Port: {self.address}; mode: {self.requested_mode}",
             "Local capture only. TX/RX are hexadecimal bytes; times UTC.",

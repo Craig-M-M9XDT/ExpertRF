@@ -23,7 +23,7 @@ class AmpMenu(tk.Toplevel):
         self.screen = None
         self.failed = False
         self.last_state = None
-        self.title("AmpSuite  /  Amplifier menu")
+        self.title("ExpertRF  /  Amplifier menu")
         self.transient(monitor.panel.winfo_toplevel())
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.bind("<Escape>", self.close)

@@ -158,7 +158,7 @@ class StatusHistory:
 
     def report(self):
         entries, count = self.snapshot()
-        lines = [f"M9XDT AmpSuite v{VERSION} — modern SPE status diagnostics",
+        lines = [f"M9XDT ExpertRF v{VERSION} — modern SPE status diagnostics",
                  f"Connection: {self.endpoint_label}",
                  "This is received status telemetry, not the amplifier alarm-history log.",
                  "Offsets are zero-based. Nonprintable ASCII bytes are shown as dots.",

@@ -1,4 +1,4 @@
-"""Local-only opt-in and visibility for the AmpSuite remote gateway."""
+"""Local-only opt-in and visibility for the ExpertRF remote gateway."""
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 from remote_gateway import Gateway
@@ -29,7 +29,7 @@ class RemotePanel:
             return
         w = self.window = tk.Toplevel(self.desk.page)
         if hidden: w.withdraw()
-        w.title("AmpSuite Remote • development preview")
+        w.title("ExpertRF Remote • development preview")
         w.protocol("WM_DELETE_WINDOW", w.withdraw)
         w.resizable(True, False)
         frame = ttk.Frame(w,padding=16)
@@ -63,7 +63,7 @@ class RemotePanel:
             enroll_button.grid(row=row,column=0,columnspan=2,sticky="w",pady=4)
             self.inputs.append(enroll_button)
             for offset,(label,var,command) in enumerate((
-                    ("Auto start server when AmpSuite opens",self.auto_serve,None),
+                    ("Auto start server when ExpertRF opens",self.auto_serve,None),
                     ("Auto reconnect enrolled USB (read-only)",self.auto_reconnect,None),
                     ("Allow authenticated remote Connect / Power on / Power off",self.allow_recovery,self.confirm_recovery)),1):
                 cb=ttk.Checkbutton(frame,text=label,variable=var,command=command)
@@ -81,7 +81,7 @@ class RemotePanel:
                 variable=self.remember_menu,command=self.confirm_menu_grant).grid(
                     row=row+1,column=0,columnspan=2,sticky="w",pady=2)
             row+=2
-        ttk.Label(frame,text="Use a trusted LAN or encrypted VPN. Do not forward these ports to the internet. HTTP and SPE TCP are not encrypted by AmpSuite. Username/password login needs no PEM files.",wraplength=550,justify="left").grid(row=row,column=0,columnspan=2,sticky="w",pady=8)
+        ttk.Label(frame,text="Use a trusted LAN or encrypted VPN. Do not forward these ports to the internet. HTTP and SPE TCP are not encrypted by ExpertRF. Username/password login needs no PEM files.",wraplength=550,justify="left").grid(row=row,column=0,columnspan=2,sticky="w",pady=8)
         detail = ("Blank client IP disables raw TCP. Live amplifier USB/LAN only; original 1K-FA remote support is not available."
                   if self.single else "Blank client IP disables both raw TCP listeners.")
         ttk.Label(frame,text=detail,wraplength=550,justify="left").grid(row=row+1,column=0,columnspan=2,sticky="w")
@@ -247,7 +247,7 @@ class RemotePanel:
             if not load_account(self.login_path):
                 raise ValueError("Configure username/password login first")
             if messagebox.askyesno("Remember authenticated browser control",
-                "Allow this enrolled USB amplifier's normal browser controls after power cycles and AmpSuite restart? "
+                "Allow this enrolled USB amplifier's normal browser controls after power cycles and ExpertRF restart? "
                 "No other amplifier will inherit the permission. Confirm safe station setup, RF/PTT interlocks and antenna routing. "
                 "SmartSDR raw TCP remains separately authorized.",parent=self.window,default="no"):
                 self.desk.save_browser_grant()

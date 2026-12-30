@@ -267,7 +267,7 @@ class DeskTests(TestCase):
         self.assertIsNotNone(d.remote.gateway)
         self.assertFalse(d.remote.gateway.hub.control)
         with urlopen(d.remote.gateway.url,timeout=2) as response:
-            self.assertIn(b"AmpSuite Remote",response.read())
+            self.assertIn(b"ExpertRF Remote",response.read())
         d.toggle_demo("Standby")
         self.assertIsNone(d.remote.gateway)
         self.assertEqual(d.remote.token.get(),"")

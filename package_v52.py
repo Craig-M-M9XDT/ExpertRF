@@ -14,7 +14,7 @@ import zipfile
 from app_version import VERSION
 from package_v51 import run, verify_linux, verify_windows
 
-NAME = f"M9XDT-AmpSuite-v{VERSION}"
+NAME = f"M9XDT-ExpertRF-v{VERSION}"
 DOCS = ("START-HERE-5.2.md", "docs/REMOTE-PREVIEW.md", "LICENSE")
 MAC_VERSION = VERSION.split("-")[0]
 
@@ -37,7 +37,7 @@ def copy_guides(package):
 
 
 def main():
-    assert VERSION == "5.2.0-rc1"
+    assert VERSION == "5.2.0"
     machine = platform.machine().lower()
     win = sys.platform == "win32"
     mac = sys.platform == "darwin"
@@ -74,14 +74,14 @@ def main():
         p.mkdir()
     copy_guides(package)
     (package / "BUILD-INFO.txt").write_text(
-        f"AmpSuite {VERSION}\nTarget: {label}\nSource: {os.environ.get('GITHUB_SHA', 'local')}\n"
+        f"ExpertRF {VERSION}\nTarget: {label}\nSource: {os.environ.get('GITHUB_SHA', 'local')}\n"
         f"Build OS: {platform.platform()}\n", encoding="utf-8")
     if mac:
         app = Path("dist") / f"{NAME}.app"
         path = app / "Contents/Info.plist"
         plist = plistlib.loads(path.read_bytes())
         plist["CFBundleShortVersionString"] = MAC_VERSION
-        plist["CFBundleVersion"] = MAC_VERSION + "fc1"
+        plist["CFBundleVersion"] = MAC_VERSION
         path.write_bytes(plistlib.dumps(plist))
         # Re-sign the outer bundle after the metadata edit; PyInstaller signs
         # the embedded native code. This is ad-hoc, not Developer ID signing.

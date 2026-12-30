@@ -105,7 +105,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_dashboard_token_and_two_valid_streams(self):
         self.assertEqual(self.get("",token=False)[0],200)
-        self.assertIn(b"AmpSuite Remote",self.get("",token=False)[1])
+        self.assertIn(b"ExpertRF Remote",self.get("",token=False)[1])
         self.assertEqual(self.get(token=False)[0],401)
         state=self.state()
         self.assertTrue(state["simulation"])

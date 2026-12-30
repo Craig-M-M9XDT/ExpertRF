@@ -14,7 +14,7 @@ def main():
     for name in FILES: shutil.copyfile(name,root/Path(name).name)
     subprocess.run([sys.executable,"-c","import sys,ampsuite_headless; assert 'tkinter' not in sys.modules"],cwd=root,check=True)
     subprocess.run([sys.executable,"ampsuite_headless.py","--help"],cwd=root,check=True)
-    archive=out/"AmpSuite-Headless-Pi-v5.2.0-rc1.zip"
+    archive=out/"ExpertRF-Headless-Pi-v5.2.0.zip"
     with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as z:
         for name in FILES:
             file=root/Path(name).name

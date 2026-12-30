@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AmpSuite Pi station service. No Tk, no desktop, no firmware tools."""
+"""ExpertRF Pi station service. No Tk, no desktop, no firmware tools."""
 import argparse
 import getpass
 from pathlib import Path
@@ -90,7 +90,7 @@ def run(args,stop):
                         gateway=Gateway(active_host,ports[0],peer,raw_ports=ports[1:],
                             roles=tuple(known),account=account,lifecycle=args.allow_power)
                         gateway.hub.set_controls(args.allow_controls,args.allow_raw_control)
-                        print("AmpSuite station:",gateway.url,flush=True)
+                        print("ExpertRF station:",gateway.url,flush=True)
                         if not account:
                             print("Temporary monitor token (local console only):",gateway.hub.token,flush=True)
                         print("SPE TCP:",{r:a[1] for r,a in gateway.raw_addresses.items()},flush=True)
@@ -154,7 +154,7 @@ def main(argv=None):
                 signal.signal(sig,lambda *_:stop.set())
             run(args,stop)
     except (ValueError,OSError,ImportError) as exc:
-        print(f"AmpSuite: {exc}",file=sys.stderr)
+        print(f"ExpertRF: {exc}",file=sys.stderr)
         return 1
     return 0
 

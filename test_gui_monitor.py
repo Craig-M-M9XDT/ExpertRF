@@ -318,7 +318,7 @@ class GuiTests(unittest.TestCase):
             self.assertFalse(m.remote.panel.gateway.hub.control)
             self.assertEqual(m.remote_button.cget("text"),"Remote • monitor")
             with urlopen(m.remote.panel.gateway.url,timeout=2) as response:
-                self.assertIn(b"AmpSuite Remote",response.read())
+                self.assertIn(b"ExpertRF Remote",response.read())
         finally:
             m.remote.stop()
         self.assertEqual(m.remote_button.cget("text"),"Remote…")

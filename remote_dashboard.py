@@ -1,7 +1,7 @@
 """Self-contained responsive remote UI; no external assets or persistent secrets."""
 HTML = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AmpSuite Remote</title>
+<title>ExpertRF Remote</title>
 <style>
 :root{color-scheme:dark;font:15px system-ui,sans-serif;background:#0d131f;color:#e8f1fa}
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:auto;max-width:1150px;padding:22px}
@@ -53,9 +53,9 @@ footer{color:#a8bacb;font-size:12px;margin-top:18px;line-height:1.6}
  #cards.single .lcd{font-size:clamp(8px,3.1vw,14px);padding:6px}
 }
 </style></head><body>
-<header><div><small>M9XDT</small><h1>AmpSuite Remote</h1></div><div id="connection" role="status">Locked</div></header>
-<form id="auth"><span id="access" hidden></span><input id="username" autocomplete="username" placeholder="Local username" aria-label="Local username" hidden><input id="token" type="password" autocomplete="off" placeholder="Access token from AmpSuite" aria-label="Access token" required><button id="login" type="submit" disabled>Connect</button><button id="logout" type="button" hidden>Disconnect</button></form>
-<div id="message" role="status">Enter the temporary access token displayed in AmpSuite.</div>
+<header><div><small>M9XDT</small><h1>ExpertRF Remote</h1></div><div id="connection" role="status">Locked</div></header>
+<form id="auth"><span id="access" hidden></span><input id="username" autocomplete="username" placeholder="Local username" aria-label="Local username" hidden><input id="token" type="password" autocomplete="off" placeholder="Access token from ExpertRF" aria-label="Access token" required><button id="login" type="submit" disabled>Connect</button><button id="logout" type="button" hidden>Disconnect</button></form>
+<div id="message" role="status">Enter the temporary access token displayed in ExpertRF.</div>
 <div id="cards" hidden></div>
 <section id="pair" hidden><h2>Station</h2><div id="pairNote">No connection</div><button id="both" disabled>Standby both</button></section>
 <footer>Use an encrypted VPN for off-site access. HTTP and SmartSDR TCP are unencrypted. The station operator authorises browser keys, LCD navigation and power separately. RF keying, tuning and firmware changes are unavailable here.</footer>
@@ -144,9 +144,9 @@ async function authMode(){
    return;
   }
   q("login").textContent=accountMode?"Sign in":"Connect";
-  q("token").placeholder=accountMode?"Local passphrase":"Access token from AmpSuite";
+  q("token").placeholder=accountMode?"Local passphrase":"Access token from ExpertRF";
   q("token").autocomplete=accountMode?"current-password":"off";
-  q("message").textContent=accountMode?"Sign in using your locally configured username and passphrase.":"Enter the temporary access token displayed in AmpSuite.";
+  q("message").textContent=accountMode?"Sign in using your locally configured username and passphrase.":"Enter the temporary access token displayed in ExpertRF.";
   q("login").disabled=false;
  }catch(_){q("message").textContent="Unable to determine login mode. Reload the page.";}
 }

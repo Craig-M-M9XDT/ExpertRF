@@ -1,4 +1,4 @@
-"""M9XDT AmpSuite: independent amplifier monitoring, control and firmware tools."""
+"""M9XDT ExpertRF: independent amplifier monitoring, control and firmware tools."""
 
 import argparse
 import sys
@@ -17,7 +17,7 @@ from legacy_editor import add_legacy_tab
 from startup import Intro
 
 
-TITLE = f"M9XDT AmpSuite v{VERSION}"
+TITLE = f"M9XDT ExpertRF v{VERSION}"
 COPYRIGHT = "Copyright © 2026 Craig Magee (M9XDT). All rights reserved."
 PAYPAL = "https://paypal.me/CraigM9XDT"
 SPE_SUPPORT = "https://www.spetlc.com/en/download-3kfa-uk.html"
@@ -128,7 +128,7 @@ def app(*, smoke_test=False, skip_intro=False, dual_demo=None):
                     font=ui_font(8, semibold=True), padding=(0, 1))
 
     install_rounded_styles(root, style)
-    shell = AppShell(root, f"AmpSuite v{VERSION}")
+    shell = AppShell(root, f"ExpertRF v{VERSION}")
     notebook = shell.deck
     monitor = Monitor(notebook)
     editor = add_legacy_tab(notebook, local_only=True)
@@ -186,8 +186,8 @@ def app(*, smoke_test=False, skip_intro=False, dual_demo=None):
         from firmware_core import catalog_entries
         assert catalog_entries(), "Missing firmware recognition index"
         if getattr(sys, "frozen", False):
-            assert icon_installed, "Packaged AmpSuite icon is missing"
-        assert root.title() == TITLE and "AmpSuite" in TITLE, "AmpSuite branding expected"
+            assert icon_installed, "Packaged ExpertRF icon is missing"
+        assert root.title() == TITLE and "ExpertRF" in TITLE, "ExpertRF branding expected"
         assert [button.cget("text") for button in shell.buttons.values()] == [
             "Firmware", "Live amplifier", "Guide", "About", "Dual USB", "CO1-2"
         ], "Unexpected navigation pages"

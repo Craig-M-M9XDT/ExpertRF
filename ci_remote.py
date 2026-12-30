@@ -1,5 +1,7 @@
 """Development CI: a missing graphical display is a failure, not a skip."""
 import gc
+import os
+import tempfile
 import sys
 import tkinter as tk
 import unittest
@@ -46,4 +48,8 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # GUI tests must never read or overwrite an operator's saved preferences.
+    with tempfile.TemporaryDirectory(prefix="expertrf-ci-") as config:
+        os.environ["APPDATA"] = config
+        os.environ["XDG_CONFIG_HOME"] = config
+        raise SystemExit(main())

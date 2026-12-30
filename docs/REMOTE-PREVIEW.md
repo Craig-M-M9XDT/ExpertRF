@@ -1,4 +1,4 @@
-# AmpSuite Remote 5.2.0-rc1
+# ExpertRF Remote 5.2.0
 
 Start in **Live amplifier → Remote…** for one amplifier. Use one of the
 1.3K-FA, 1.5K-FA or 2K-FA models for browser control and SmartSDR tests.
@@ -11,7 +11,7 @@ Taurus remote control is outside the scope of this candidate.
 
 ## Optional simulator check using the existing Dual USB demo
 
-1. Start AmpSuite, open **Dual USB**, choose the 1.3K or 2K-FA demo.
+1. Start ExpertRF, open **Dual USB**, choose the 1.3K or 2K-FA demo.
    For the 2K demo select the two simulated ports, then Connect both.
 2. Find **Remote…** at the bottom of Dual USB. Leave the bind address
    at **127.0.0.1**, HTTP port **8787**, and SmartSDR client blank.
@@ -22,7 +22,7 @@ Taurus remote control is outside the scope of this candidate.
    SWR, voltage, current, temperature, band, input, antenna and alarms.
    Simulation is labelled. The browser polls authenticated JSON about
    every 220 ms; no unprotected UDP broadcast is sent.
-4. On the local AmpSuite desktop select **Independent**. Enable remote
+4. On the local ExpertRF desktop select **Independent**. Enable remote
    control in the Remote dialog, explicitly confirm, and try the
    simulated B level or display key. Verify A does not change.
 5. Select Stop remote server. Exiting/changing the demo or closing the
@@ -123,7 +123,7 @@ The browser now states why controls are unavailable.
 ### USB wake and automatic connection
 
 For an existing installation, power on manually once, connect the direct
-USB amplifier, wait for valid live status, then disconnect. AmpSuite
+USB amplifier, wait for valid live status, then disconnect. ExpertRF
 remembers its unique USB VID/PID/serial and detected model locally. On a
 later startup the matched port is selected and **USB Power on** becomes
 available when no worker owns the port. A device without a stable unique
@@ -149,9 +149,9 @@ https://documents.roskosch.de/smartsdr-ios/index.html#amplifier
 https://documents.roskosch.de/smartsdr-mac/index.html#amplifier
 
 Enter the SmartSDR device's specific LAN or VPN IPv4 address in the
-optional SmartSDR client field in AmpSuite. The Live view opens one source-IP-restricted TCP listener (default 4001). Dual USB also offers a second listener (default 4002).
+optional SmartSDR client field in ExpertRF. The Live view opens one source-IP-restricted TCP listener (default 4001). Dual USB also offers a second listener (default 4002).
 In SmartSDR choose Tools → Amplifier → SPE Expert → Network (TCP).
-Enter the AmpSuite host IP and **4001** for A or **4002** for B.
+Enter the ExpertRF host IP and **4001** for A or **4002** for B.
 Open the panel and connect. If you customised the port, use the number shown on the station. Select the matching single port in SmartSDR.
 The raw bridge accepts both the standard 6-byte SPE status poll and the
 8-byte poll sent by Marcus's SmartSDR client (55 55 55 01 90 90 0D 0A).

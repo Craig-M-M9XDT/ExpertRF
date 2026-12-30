@@ -1,4 +1,4 @@
-"""AmpSuite startup. Replay Craig's M9XDT animation in eight seconds without an external player."""
+"""ExpertRF startup. Replay Craig's M9XDT animation in eight seconds without an external player."""
 from io import BytesIO
 import math
 import time
@@ -53,7 +53,7 @@ class Intro:
             win = self.window = tk.Toplevel(self.root, bg=DARK)
             win.withdraw()
             win.overrideredirect(True)
-            win.title("M9XDT AmpSuite")
+            win.title("M9XDT ExpertRF")
             win.geometry(f"{w}x{h+FOOT}+{(sw-w)//2}+{(sh-h-FOOT)//2}")
             win.protocol("WM_DELETE_WINDOW", self.skip)
             for key in ("<Escape>", "<Return>", "<space>", "<Button-1>"):
@@ -66,10 +66,10 @@ class Intro:
             self.bar = c.create_rectangle(0, h, 0, h+3, fill=CYAN, outline="")
             self.meter = [c.create_line(18+4*i, h+28, 18+4*i, h+28, width=2, fill=CYAN)
                           for i in range(9)]
-            c.create_text(66, h+28, text="M9XDT  AmpSuite", anchor="w",
+            c.create_text(66, h+28, text="M9XDT  ExpertRF", anchor="w",
                           fill="#e1f2fc", font=ui_font(12, semibold=True))
             if w >= 690:
-                c.create_text(w//2, h+28, text=f"SPE EXPERT    /    AMPSUITE {VERSION}",
+                c.create_text(w//2, h+28, text=f"SPE EXPERT    /    EXPERTRF {VERSION}",
                               fill="#91abc1", font=ui_font(9, mono=True))
             c.create_text(w-18, h+28, text="Esc   /   Skip intro", anchor="e",
                           fill="#b2cce0", font=ui_font(10))

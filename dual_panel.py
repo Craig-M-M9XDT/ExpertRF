@@ -25,7 +25,7 @@ ACTIONS = dict(BUTTONS)
 DEMO = "1.3K demo"
 PAIR = "CO1-2 paired"
 SINGLE = "Independent"
-PROFILE = "AmpSuite contacts v1"
+PROFILE = "ExpertRF contacts v1"
 
 
 def label(parent, text="", size=13, fg=SUB, *, bold=False, mono=False, **kw):
@@ -368,7 +368,7 @@ class SerialPage:
             note="Simulated SPE status"
         set_text(self.note,note,AMBER if note!="Offline" and not busy else SUB)
         set_text(self.hint,("Custom bridge only. Alarm, power loss or a 2 s timeout blocks paired changes. Standby and display keys remain available."
-                            if active else "Raw capture leaves contact states unknown. Select the custom decoder only for a compatible AmpSuite bridge."))
+                            if active else "Raw capture leaves contact states unknown. Select the custom decoder only for a compatible ExpertRF bridge."))
         set_text(self.count,f"{station.received:,} bytes")
 
 
@@ -752,7 +752,7 @@ class DualDesk:
         if self.bench or not history:
             return
         path = filedialog.asksaveasfilename(parent=self.page, defaultextension=".txt",
-                    initialfile=f"AmpSuite-Amp-{role}-status.txt", filetypes=[("Text log", "*.txt")])
+                    initialfile=f"ExpertRF-Amp-{role}-status.txt", filetypes=[("Text log", "*.txt")])
         if path:
             try:
                 Path(path).write_text(history.report(), encoding="utf-8")

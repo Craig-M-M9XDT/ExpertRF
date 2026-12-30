@@ -1,4 +1,4 @@
-"""Opt-in private-network AmpSuite gateway; the station owner remains the only writer.
+"""Opt-in private-network ExpertRF gateway; the station owner remains the only writer.
 
 Network threads never touch serial ports, Tk or Station. They consume immutable
 published snapshots and submit bounded, expiring requests to the owning thread.
@@ -212,7 +212,7 @@ class RemoteHub:
                 total=delta=None
         single = bool(getattr(station, "single", False))
         supported = not single or ("A" in states and states["A"][0] in DUAL_MODELS)
-        note = ("Enable Allow remote control in AmpSuite on the station computer"
+        note = ("Enable Allow remote control in ExpertRF on the station computer"
                 if supported and not self.control else getattr(station, "control_reason", lambda: "")())
         data = {"api": 1, "revision": self.revision, "simulation": bool(simulated),
                 "paired": station.paired, "single": single, "control_enabled": self.control and supported,
@@ -386,7 +386,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 token=login.signin(peer,self.headers.get("Authorization",""),"GET","/")
                 if not token:
                     challenge=login.challenge(peer)
-                    self.send_body(401 if challenge else 429,b"Sign in to AmpSuite. Trusted LAN or encrypted VPN only.",
+                    self.send_body(401 if challenge else 429,b"Sign in to ExpertRF. Trusted LAN or encrypted VPN only.",
                                    "text/plain; charset=utf-8",challenge=challenge)
                     return
                 page=HTML.replace('let token=""', 'let token='+json.dumps(token),1)
@@ -576,7 +576,7 @@ class Gateway:
                     self.raw_addresses[role] = raw.server_address
             for server in self.servers:
                 worker = threading.Thread(target=server.serve_forever,kwargs={"poll_interval":.05},
-                                          name="AmpSuite remote listener",daemon=True)
+                                          name="ExpertRF remote listener",daemon=True)
                 worker.start()
                 self.threads.append(worker)
         except BaseException:

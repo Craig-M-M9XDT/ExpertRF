@@ -429,7 +429,7 @@ class Monitor:
         scales = ttk.Frame(options)
         self.temp_scale = ttk.Combobox(scales, state="readonly", width=13, values=TEMP_SCALES)
         self.temp_scale.pack(side="left")
-        ttk.Label(scales, text="Standby scale").pack(side="left", padx=(16, 6))
+        ttk.Label(scales, text="Standby / bypass RF scale").pack(side="left", padx=(16, 6))
         self.standby_scale = ttk.Combobox(scales, state="readonly", width=8, values=STANDBY_SCALES)
         self.standby_scale.set(self.appearance.standby_scale)
         self.standby_scale.pack(side="left")
@@ -710,7 +710,7 @@ class Monitor:
             return
         path = filedialog.asksaveasfilename(parent=self.settings,
                     title="Save raw status diagnostic report",
-                    initialfile=f"AmpSuite-v{VERSION}-Status.txt",
+                    initialfile=f"ExpertRF-v{VERSION}-Status.txt",
                     defaultextension=".txt", filetypes=[("Text report", "*.txt")])
         if not path:
             return
@@ -728,7 +728,7 @@ class Monitor:
             return
         path = filedialog.asksaveasfilename(parent=self.settings,
                     title="Save RS-232 diagnostic report",
-                    initialfile=f"AmpSuite-v{VERSION}-RS232.txt",
+                    initialfile=f"ExpertRF-v{VERSION}-RS232.txt",
                     defaultextension=".txt", filetypes=[("Text report", "*.txt")])
         if not path:
             return
