@@ -26,7 +26,8 @@ class LiveRemoteTests(TestCase):
         self.monitor=SimpleNamespace(feeds={},retired=[],endpoint=Endpoint("USB","COM19"),
             latest=None,status_history=None,pending=None,menu=None,tune_lit=False,
             control_note=Mock(),refresh_controls=Mock(),refresh_vendor_buttons=Mock(),
-            refresh_power_on=Mock(),samples=Mock(),temp_scale=Mock(),panel=Mock(),
+            wake_scan_at=0., restore_wake=Mock(), refresh_power_on=Mock(),
+            samples=Mock(),temp_scale=Mock(),panel=Mock(),
             demo_due=None,legacy_streaming=lambda:False, tick=lambda:None)
         m=self.monitor
         m.temp_scale.get.return_value="°C"
@@ -42,6 +43,7 @@ class LiveRemoteTests(TestCase):
         self.lcd_mock=self.lcd.start()
         self.addCleanup(self.lcd.stop)
         self.addCleanup(self.open.stop)
+        self.owner_error = None
         self.thread=threading.Thread(target=self.owner,daemon=True)
         self.thread.start()
         self.addCleanup(self.cleanup_owner)
@@ -53,25 +55,32 @@ class LiveRemoteTests(TestCase):
 
     def owner(self):
         m=self.monitor
-        Monitor.start_feed(m,"amp",m.endpoint)
-        while not self.stop.is_set():
-            try:
-                fn,done=self.tasks.get_nowait()
-                fn()
-                done.set()
-            except queue.Empty:
-                pass
-            Monitor.tick(m)
-            self.stop.wait(.015)
-        self.gateway.close()
-        Monitor.stop_feed(m,"amp")
-        for worker in m.retired:
-            worker.join(2)
+        try:
+            Monitor.start_feed(m,"amp",m.endpoint)
+            while not self.stop.is_set():
+                try:
+                    fn,done = self.tasks.get_nowait()
+                except queue.Empty:
+                    pass
+                else:
+                    fn()
+                    done.set()
+                Monitor.tick(m)
+                self.stop.wait(.015)
+        except Exception as exc:
+            self.owner_error = exc
+        finally:
+            self.gateway.close()
+            Monitor.stop_feed(m,"amp")
+            for worker in m.retired:
+                worker.join(2)
 
     def cleanup_owner(self):
         self.stop.set()
         self.thread.join(5)
         self.assertFalse(self.thread.is_alive())
+        if self.owner_error is not None:
+            raise self.owner_error
 
     def change(self,fn):
         done=threading.Event()
@@ -153,6 +162,12 @@ class LiveRemoteTests(TestCase):
         state=self.state()
         self.assertEqual(self.request("api/v1/control",{"target":"A","action":"operate","revision":state["revision"]})[0],409)
         self.assertIsNone(self.hub.raw_status("A"))
+        # Wait for the retired feed to leave the monitor. An event loop which
+        # died on its first idle tick must not count as a clean disconnect.
+        self.wait(lambda: self.monitor.restore_wake.called)
+        self.change(lambda: None)
+        self.assertTrue(self.thread.is_alive())
+        self.assertFalse(self.port.keys)
 
     def test_marcus_operate_and_input_with_swr_warning_76_byte_frames(self):
         original=self.port.status

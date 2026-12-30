@@ -77,13 +77,19 @@ def exercise(browser, digest):
         expect(page.locator("#connection")).to_have_text("AMP OFFLINE")
         assert not page.locator(".card:visible button:enabled").count()
         assert case.port.keys == [1]
+        case.wait(lambda: case.monitor.restore_wake.called)
+        case.change(lambda: None)
+        assert case.thread.is_alive()
         assert not errors, errors
         print("Chromium", "Digest" if digest else "temporary token",
               "passed mobile sign-in, monitor, confirmed Input, revocation, sign-out, return and loss of feed")
     finally:
         if ctx:
             ctx.close()
-        case.doCleanups()
+        # We use a unittest fixture outside the usual runner. Its failure
+        # result must be propagated to the browser job.
+        if not case.doCleanups():
+            raise AssertionError("Live worker cleanup failed") from case.owner_error
 
 
 if __name__ == "__main__":
