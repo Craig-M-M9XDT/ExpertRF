@@ -9,6 +9,7 @@ from amp_connection import EMPTY
 from dual_amp import (AMPS, ROLES, DEFAULTS, FORMATS, Device, Station, Preferences,
                       devices, match_usb, validate_choices, pair_summary, paired_fields, DUAL_MODELS)
 from dual_demo import Bench
+from remote_panel import RemotePanel
 from platform_ui import ui_font
 
 BASE, FACE, WELL = "#0F0F1A", "#152536", "#0D1927"
@@ -388,6 +389,7 @@ class DualDesk:
         self.co1=self.add_page("CO1-2")
         self.build_pair()
         self.serial=SerialPage(self,self.co1.body)
+        self.remote=RemotePanel(self)
         self.page.bind("<Destroy>",self.shutdown,add="+")
         if initial_demo:
             self.toggle_demo("Standby" if initial_demo=="20K" else "TX sample",initial_demo)
@@ -485,6 +487,8 @@ class DualDesk:
         foot=tk.Frame(body,bg=BASE)
         foot.pack(fill="x",pady=(7,0))
         button(foot,"CO1-2 RS-232  →",lambda:self.shell.choose(self.co1)).pack(side="right")
+        self.remote_button=button(foot,"Remote…",lambda:self.remote.show())
+        self.remote_button.pack(side="right",padx=6)
         self.guard=label(foot,"",12,SUB,anchor="w",width=1)
         self.guard.pack(side="left",fill="x",expand=True)
 
@@ -667,6 +671,7 @@ class DualDesk:
         self.paint()
 
     def toggle_demo(self,case=None,model="13K"):
+        self.remote.stop()  # Never carry network authorization between simulation and hardware.
         if self.bench:
             self.station.shutdown()
             self.station=self.physical
@@ -801,6 +806,7 @@ class DualDesk:
     def tick(self):
         self.timer=None
         chunks=self.station.pump()
+        self.remote.tick()
         if not self.bench:
             self.serial.append(chunks)
             newly={}
@@ -826,5 +832,6 @@ class DualDesk:
             if self.timer is not None:
                 self.page.after_cancel(self.timer)
                 self.timer=None
+            self.remote.stop()
             self.station.shutdown()
 

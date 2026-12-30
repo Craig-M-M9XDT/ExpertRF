@@ -13,7 +13,7 @@ import time
 
 from amp_connection import (COMMANDS, EMPTY, Endpoint, control_allowed, open_endpoint,
                             read_status, _press_once)
-from status_diagnostics import StatusHistory
+from status_diagnostics import StatusHistory, StatusCapture
 from live_amp import telemetry_interval
 from platform_ui import appearance_path
 
@@ -150,6 +150,7 @@ class Preferences:
 class Snapshot:
     stamp: float
     status: tuple
+    capture: StatusCapture | None = None
 
 
 def stale(snapshot, now):
@@ -262,13 +263,13 @@ class Operation:
 
     This gate cannot make two USB writes atomic. Each link reports its own result.
     """
-    def __init__(self, target, action, paired, links, expected, bridge_hold):
+    def __init__(self, target, action, paired, links, expected, bridge_hold, expires=None):
         self.bridge_hold = bridge_hold
         self.target, self.action, self.paired = target, action, paired
         self.links = links
         self.expected = {r: paired_fields(expected[r]) for r in links}
         self.samples = {}
-        self.expires = time.monotonic() + 2
+        self.expires = min(time.monotonic() + 2, expires) if expires is not None else time.monotonic() + 2
         self.gate = threading.Barrier(len(links), action=self._preflight)
         self.approved = False
         self.cancelled = threading.Event()
@@ -363,7 +364,7 @@ class Link:
             while not self.stop.is_set():
                 started = time.monotonic()
                 status = read_status(port, self.history, extended=True)
-                self._post("status", status)
+                self._post("status", (status, self.history.latest()))
                 elapsed = time.monotonic() - started
                 interval = telemetry_interval(Endpoint("USB", self.device.port), status[:16], elapsed)
                 try:
@@ -374,7 +375,7 @@ class Link:
                     op.abort()
                     return
                 status, note, ok = op.perform(self.role, port)
-                self._post("key", (op, status, note, ok))
+                self._post("key", (op, status, note, ok, self.history.latest()))
                 op = None
                 if status is None:
                     return
@@ -480,21 +481,22 @@ class Station:
         return all(r in self.links and not self.links[r].pending
                    for r in self.participants(target, action))
 
-    def issue(self, target, action):
+    def issue(self, target, action, *, expires=None):
         states = self.current()
         if not self.enabled(target,action,states):
             raise ValueError("Check the selected amplifiers, mode and live RX status.")
         links = {r:self.links[r] for r in self.participants(target,action)}
-        op = Operation(target,action,self.paired,links,states,self.bridge_hold)
+        op = Operation(target,action,self.paired,links,states,self.bridge_hold,expires)
         for r,link in links.items():
             link.pending = op
             self.notes[r] = "Checking RX…"
             link.commands.put_nowait(op)
         if len(links)>1:
             self.group_note = "Checking both amplifiers…"
+        return op
 
     def _finish_key(self, role, link, stamp, data):
-        op, status, note, ok = data
+        op, status, note, ok, capture = data
         link.pending = None
         op.outcomes[role] = (ok,status)
         self.notes[role] = note
@@ -512,7 +514,7 @@ class Station:
         if status is None:
             self.disconnect(role,note)
         else:
-            link.sample = Snapshot(stamp,status)
+            link.sample = Snapshot(stamp,status,capture)
 
     def pump(self):
         """Drain current workers only. Dropped links cannot repopulate their old slots."""
@@ -531,7 +533,8 @@ class Station:
                 elif kind=="status":
                     if not link.sample and not link.pending:
                         self.notes[role] = "SPE status verified"
-                    link.sample = Snapshot(stamp,data)
+                    status,capture = data
+                    link.sample = Snapshot(stamp,status,capture)
                 elif kind=="key":
                     self._finish_key(role,link,stamp,data)
                 elif kind=="bytes":

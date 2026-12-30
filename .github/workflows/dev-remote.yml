@@ -1,0 +1,100 @@
+name: AmpSuite remote control development CI
+on:
+  push:
+    branches: ['dev/ampsuite-remote']
+permissions:
+  contents: read
+concurrency:
+  group: ampsuite-remote-dev-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-tests:
+    if: github.ref == 'refs/heads/dev/ampsuite-remote'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install pyserial==3.5 pillow==13.0.0
+      - name: Install Linux virtual display
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth
+      - name: Generate application icon
+        run: python generate_app_icon.py
+      - name: Run source and GUI regression tests (Windows/macOS)
+        if: runner.os != 'Linux'
+        run: python ci_remote.py
+      - name: Run source and GUI regression tests (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python ci_remote.py
+      - name: Application startup smoke test (Windows/macOS)
+        if: runner.os != 'Linux'
+        run: python spe_firmware_editor.py --gui-smoke-test
+      - name: Application startup smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python spe_firmware_editor.py --gui-smoke-test
+      - name: Install Windows packager
+        if: runner.os == 'Windows'
+        run: python -m pip install pyinstaller==6.11.1
+      - name: Build portable Windows x64 test executable
+        if: runner.os == 'Windows'
+        run: |
+          python -c "import struct,platform; assert struct.calcsize('P') == 8 and platform.machine().lower() in ('amd64','x86_64')"
+          python -m PyInstaller --noconfirm --onefile --windowed --name M9XDT-AmpSuite-Remote-Test-1 --icon assets/AmpSuite.ico --hidden-import PIL.WebPImagePlugin --add-data "assets;assets" --add-data "firmware_index.json;." spe_firmware_editor.py
+      - name: Verify packaged application and prepare test files
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path "dist/M9XDT-AmpSuite-Remote-Test-1.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList "--gui-smoke-test" -PassThru
+          if (!$p.WaitForExit(120000)) { $p.Kill(); throw "Packaged UI smoke test timed out" }
+          if ($p.ExitCode -ne 0) { throw "Packaged UI smoke test exited $($p.ExitCode)" }
+          New-Item -ItemType Directory -Path package -Force | Out-Null
+          Copy-Item $exe package/
+          Copy-Item docs/REMOTE-PREVIEW.md, LICENSE package/
+          "Development-only build; source commit: $env:GITHUB_SHA" | Set-Content package/BUILD-INFO.txt -Encoding ascii
+          $bin = Get-FileHash -Algorithm SHA256 $exe
+          $bin.Hash.ToLower() + "  M9XDT-AmpSuite-Remote-Test-1.exe" | Set-Content package/SHA256SUMS.txt -Encoding ascii
+      - name: Verify executable resources and package checksum
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import struct
+          from pathlib import Path
+          from hashlib import sha256
+          import pefile
+          filename = "M9XDT-AmpSuite-Remote-Test-1.exe"
+          package = Path("package")
+          assert set(p.name for p in package.iterdir()) == {filename, "REMOTE-PREVIEW.md", "LICENSE", "BUILD-INFO.txt", "SHA256SUMS.txt"}
+          assert (package / "SHA256SUMS.txt").read_text().split() == [sha256((package / filename).read_bytes()).hexdigest(), filename]
+          assert (package / filename).read_bytes() == (Path("dist") / filename).read_bytes()
+          pe = pefile.PE(str(package / filename))
+          assert pe.FILE_HEADER.Machine == 0x8664, "Not an x64 executable"
+          ico = Path("assets/AmpSuite.ico").read_bytes()
+          count = struct.unpack_from("<H", ico, 4)[0]
+          assert count == 7
+          entries = [struct.unpack_from("<II", ico, 6+i*16+8) for i in range(count)]
+          expected = {ico[o:o+s] for s,o in entries}
+          icon = next(e for e in pe.DIRECTORY_ENTRY_RESOURCE.entries if e.id == 3)
+          actual = {pe.get_data(lang.data.struct.OffsetToData, lang.data.struct.Size) for e in icon.directory.entries for lang in e.directory.entries}
+          assert expected.issubset(actual), "Missing custom icon images"
+          print("Verified x64 executable, packaged icon assets and SHA256.")
+      - name: Upload development-only Windows test package
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: AmpSuite-Remote-Test-1-Windows-x64
+          path: package/*
+          if-no-files-found: error
+          retention-days: 30

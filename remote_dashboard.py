@@ -1,0 +1,95 @@
+"""Self-contained responsive remote UI; no external assets or persistent secrets."""
+HTML = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AmpSuite Remote</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui,sans-serif;background:#0d131f;color:#e8f1fa}
+*{box-sizing:border-box}body{margin:auto;max-width:1150px;padding:22px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #2c3f52;padding-bottom:14px}
+h1{font-size:26px;margin:0;color:#5edaf4}h2{margin:0;font-size:20px}small,.muted{color:#9eb5c9}
+#connection{font-weight:700;color:#ffbf64}
+form{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+input,button{font:inherit;padding:11px 14px;border-radius:8px;border:1px solid #3a5366;background:#172a3b;color:#e8f1fa}
+input{min-width:170px;flex:1}button{cursor:pointer;font-weight:600}button:hover:not(:disabled){background:#29485d}button:disabled{opacity:.4;cursor:default}
+#login{background:#58d6ef;color:#091621;border:none}#message{min-height:24px;color:#ffc568}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}
+.card{background:#152334;border:1px solid #2e475a;border-top:4px solid #50d8f1;border-radius:13px;padding:16px}
+.card:nth-child(2){border-top-color:#6ce1b2}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}.model{font-size:14px;color:#a9bfd2}
+.mode{font-weight:700;color:#6ce1b2}.tx{color:#ffb14f}.fault{color:#ff8a89}
+.power{font-size:38px;font-weight:800;font-variant-numeric:tabular-nums;margin:14px 0}
+.track{height:11px;border-radius:6px;background:#253a4c;overflow:hidden}
+.fill{height:100%;width:0;background:linear-gradient(90deg,#52dcb3,#ffe17c,#ff7d75)}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:16px 0}
+.metric{background:#1b3042;border-radius:7px;padding:9px;min-width:0}
+.metric span{font-size:11px;display:block;color:#a7bdcf}.metric strong{display:block;margin-top:4px;overflow-wrap:anywhere;font-size:15px}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.keys button{padding:9px 4px;font-size:13px}
+#pair{margin-top:16px;background:#172638;border:1px solid #2e475a;border-radius:10px;padding:15px}
+#pairNote{margin:8px 0}.warning{color:#ffc568}
+footer{color:#a8bacb;font-size:12px;margin-top:18px}
+</style></head><body>
+<header><div><small>M9XDT</small><h1>AmpSuite Remote</h1></div><div id="connection" role="status">Locked</div></header>
+<form id="auth"><input id="token" type="password" autocomplete="off" placeholder="Access token from AmpSuite" aria-label="Access token" required><button id="login" type="submit">Connect</button><button id="logout" type="button">Disconnect</button></form>
+<div id="message" role="status">Enter the temporary access token displayed in AmpSuite.</div>
+<div id="cards"></div>
+<section id="pair"><h2>Station</h2><div id="pairNote">No connection</div><button id="both" disabled>Standby both</button></section>
+<footer>Private LAN or VPN only. Reported telemetry is not measured external combiner output. No RF keying, tuning, wake or firmware commands are available.</footer>
+<script>
+const q=id=>document.getElementById(id);
+const fields=[["Band","band"],["TX antenna","antenna"],["Input","input"],["Level","level"],["ATU SWR","atu_swr"],["Antenna SWR","antenna_swr"],["ATU","atu"],["Bank","bank"],["PA volts","voltage"],["PA amps","current"],["Heatsink °C","heatsink"],["Warn / alarm","warning_alarm"],["Lower sink °C","lower_heatsink"],["Combiner °C","internal_combiner"],["RX antenna","rx_antenna"]];
+const actions=[["Standby","standby"],["Operate","operate"],["Level","power"],["Input","input"],["Antenna","antenna"],["Display","display"],["Light on","light_on"],["Light off","light_off"]];
+const cards={};
+for(const role of ["A","B"]){
+ const c=document.createElement("article");c.className="card";
+ c.innerHTML='<div class="top"><h2>AMP '+role+'</h2><span class="mode">OFFLINE</span></div><div class="model">No amplifier</div><div class="power">— W</div><div class="track"><div class="fill"></div></div><div class="metrics"></div><div class="keys"></div>';
+ const metrics={},buttons={};
+ for(const [label,key] of fields){const d=document.createElement("div");d.className="metric";const t=document.createElement("span");t.textContent=label;const v=document.createElement("strong");v.textContent="—";d.append(t,v);c.querySelector(".metrics").append(d);metrics[key]=v;}
+ for(const [label,key] of actions){const b=document.createElement("button");b.textContent=label;b.disabled=true;b.onclick=()=>send(role,key);c.querySelector(".keys").append(b);buttons[key]=b;}
+ cards[role]={c,metrics,buttons};q("cards").append(c);
+}
+let token="",state=null,epoch=0,busy=false;
+function render(s){
+ state=s;
+ q("connection").textContent=s?(s.simulation?"SIMULATION":s.control_enabled?"ONLINE • control enabled":"ONLINE • monitor only"):"OFFLINE";
+ for(const role of ["A","B"]){
+  const {c,metrics,buttons}=cards[role],a=s?.amplifiers?.[role];
+  c.querySelector(".model").textContent=a?a.model:"No fresh status";
+  const m=c.querySelector(".mode");m.textContent=a?a.rx_tx+" / "+a.mode:"OFFLINE";m.className="mode"+(a?.warning_alarm!=="N / N"&&a?" fault":a?.rx_tx==="TX"?" tx":"");
+  c.querySelector(".power").textContent=a?(a.rx_tx==="TX"?a.watts+" W":"RX"):"— W";
+  const limit={"1.3K-FA":1300,"1.5K-FA":1500,"2K-FA":2000,"1.5K-Taurus":1500,"1.0K-Taurus":1000}[a?.model]||0;
+  c.querySelector(".fill").style.width=limit&&a?.rx_tx==="TX"?Math.min(100,Math.max(0,Number(a.watts)/limit*100))+"%":"0%";
+  for(const [,key] of fields)metrics[key].textContent=a?.[key]??"—";
+  for(const [,key] of actions)buttons[key].disabled=busy||!s?.allowed?.[role]?.includes(key);
+ }
+ const p=s?.pair;
+ q("pairNote").textContent=p?(p.note+(p.reported_sum_w===null?"":" • Reported sum "+p.reported_sum_w+" W • Difference "+p.difference_w+" W")):"No fresh station status";
+ q("both").disabled=busy||!s?.allowed?.AB?.includes("standby");
+}
+async function poll(e){
+ if(e!==epoch||!token)return;
+ try{
+  const r=await fetch("/api/v1/status",{headers:{Authorization:"Bearer "+token},cache:"no-store",signal:AbortSignal.timeout(1800)});
+  if(e!==epoch)return;
+  if(!r.ok)throw Error(r.status===401?"Incorrect token":"Station unavailable");
+  const j=await r.json();if(e!==epoch)return;
+  render(j);
+  if(!busy&&q("message").textContent.startsWith("Connection:"))q("message").textContent="";
+ }catch(err){if(e!==epoch)return;render(null);q("message").textContent="Connection: "+err.message;}
+ if(e===epoch&&token)setTimeout(()=>poll(e),220);
+}
+async function send(role,action){
+ if(busy||!state?.allowed?.[role]?.includes(action))return;
+ const rev=state.revision,e=epoch;
+ if(action==="operate"&&!confirm("Confirm the station is in receive, antenna routing is correct and nobody is working on the equipment. Switch "+role+" to Operate?"))return;
+ busy=true;render(state);q("message").textContent="Checking amplifier…";
+ try{
+ const r=await fetch("/api/v1/control",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({target:role,action,revision:rev}),signal:AbortSignal.timeout(4500)});
+ const j=await r.json();if(e===epoch)q("message").textContent=j.result||j.error||"Unconfirmed";
+ }catch(_){if(e===epoch)q("message").textContent="Outcome unconfirmed. Check equipment before retrying.";}
+ finally{if(e===epoch){busy=false;render(null);}}
+}
+q("both").onclick=()=>send("AB","standby");
+q("auth").onsubmit=e=>{e.preventDefault();token=q("token").value.trim();q("token").value="";busy=false;epoch++;render(null);q("message").textContent="Connecting…";poll(epoch);};
+q("logout").onclick=()=>{epoch++;token="";q("token").value="";busy=false;render(null);q("message").textContent="Disconnected.";};
+render(null);
+</script></body></html>"""

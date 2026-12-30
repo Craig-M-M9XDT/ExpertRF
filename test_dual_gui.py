@@ -250,3 +250,22 @@ class DeskTests(TestCase):
                 self.assertTrue(item.winfo_viewable(),str(item))
                 self.assertGreater(item.winfo_width(),60)
             d.demo_btn.invoke()
+
+    def test_remote_dialog_starts_read_only_and_demo_change_stops(self):
+        import socket
+        from urllib.request import urlopen
+        d=self.desk
+        d.remote.show()
+        with socket.socket() as holder:
+            holder.bind(("127.0.0.1",0))
+            port=holder.getsockname()[1]
+        d.remote.port.set(str(port))
+        d.remote.start()
+        self.addCleanup(d.remote.stop)
+        self.assertIsNotNone(d.remote.gateway)
+        self.assertFalse(d.remote.gateway.hub.control)
+        with urlopen(d.remote.gateway.url,timeout=2) as response:
+            self.assertIn(b"AmpSuite Remote",response.read())
+        d.toggle_demo("Standby")
+        self.assertIsNone(d.remote.gateway)
+        self.assertEqual(d.remote.token.get(),"")
