@@ -52,7 +52,7 @@ class MonitorTests(unittest.TestCase):
         port.write.assert_called_once_with(REQUEST)
         for bad in (legacy[:71] + bytes([legacy[71] ^ 1]) + legacy[72:],
                     legacy[:73] + b";" + legacy[74:],
-                    frame(EXAMPLE.replace(b"20K", b"15T"))[:-2] + b",\r\n"):
+                    frame(EXAMPLE.replace(b"20K", b"10K"))[:-2] + b",\r\n"):
             with self.assertRaises(ValueError):
                 parse_status(bad)
 

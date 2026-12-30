@@ -1,4 +1,4 @@
-"""Build, extract, verify and smoke-test a native v5.1 release archive."""
+"""Build, extract, verify and smoke-test a native v5.1 series release archive."""
 from hashlib import sha256
 from pathlib import Path
 import os
@@ -14,7 +14,7 @@ import zipfile
 from app_version import VERSION
 
 NAME = f"M9XDT-AmpSuite-v{VERSION}"
-DOCS = ("README.md", "START-HERE-5.1.md", "RELEASE-5.1.md", "LICENSE")
+DOCS = ("README.md", f"START-HERE-{VERSION}.md", f"RELEASE-{VERSION}.md", "LICENSE")
 
 
 def run(*args, timeout=900):
@@ -58,7 +58,7 @@ def verify_mac(app, arch):
 
 
 def main():
-    assert VERSION == "5.1"
+    assert VERSION == "5.1.1"
     machine = platform.machine().lower()
     win = sys.platform == "win32"
     mac = sys.platform == "darwin"

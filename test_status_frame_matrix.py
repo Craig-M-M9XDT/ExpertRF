@@ -12,7 +12,7 @@ CAPTURE = bytes.fromhex("AA AA AA 43 2C 31 35 4B 2C 53 2C 52 2C 41 2C 31 2C 30 3
 # Keep expected identities independent of the implementation under test.
 EXPECTED = {"13K": "1.3K-FA", "15K": "1.5K-FA", "20K": "2K-FA",
             "15T": "1.5K-Taurus", "10T": "1.0K-Taurus", "10K": "1.0K-Taurus?"}
-EXTRA_COMMA = {"13K", "15K", "20K"}
+EXTRA_COMMA = {"13K", "15K", "20K", "15T", "10T"}
 REVISIONS = (0x80, 0xA0, 0xA1)
 POLL = bytes.fromhex("55 55 55 01 90 90")
 LEGACY_POLL = bytes.fromhex("55 55 55 01 81 81")
@@ -82,6 +82,43 @@ class StatusMatrix(unittest.TestCase):
         self.assertEqual(trace.latest().frame, CAPTURE)
         self.assertEqual(trace.latest().checksum, (0x0D3C, 0x0D3C))
         self.assertIn("Parser: ACCEPTED", trace.latest().details())
+
+    def test_taurus_comma_reply_keeps_diagnostics_and_control_limits(self):
+        for model in ("15T", "10T"):
+            with self.subTest(model=model):
+                edits = ((b",1b,", b",1a,"), (b",N,N,", b",S,H,"))
+                standard = fixture(model, False, *edits)
+                packet = fixture(model, True, *edits)
+                self.assertEqual(packet, standard[:-2] + b",\r\n")
+                trace = StatusHistory("USB / serial /dev/cu.test")
+                port = Reply(packet, 73)
+                status = read_status(port, trace)
+                self.assertEqual(status, parse_status(standard))
+                self.assertEqual(status[0], EXPECTED[model])
+                self.assertEqual(status[-1], "S / H")
+                self.assertFalse(control_allowed("operate", status))
+                self.assertFalse(control_allowed("clear_alarm_log", status))
+                sample = trace.latest()
+                self.assertEqual(sample.frame, packet)
+                self.assertEqual(sample.checksum, (sum(packet[4:71]),) * 2)
+                self.assertIn("Parser: ACCEPTED", sample.details())
+                self.assertIn("Warning: S", sample.details())
+                self.assertIn("Alarm:   H", sample.details())
+                self.assertEqual(port.writes, [POLL])
+
+    def test_damaged_taurus_reply_is_never_trusted(self):
+        for model in ("15T", "10T"):
+            for offset in (71, 72, 73, 74, 75):
+                with self.subTest(model=model, offset=offset):
+                    damaged = bytearray(fixture(model, True))
+                    damaged[offset] ^= 1
+                    port = Reply(bytes(damaged), 72)
+                    trace = StatusHistory("Test")
+                    with self.assertRaises(ValueError):
+                        read_status(port, trace)
+                    self.assertIsNone(trace.latest().status)
+                    self.assertIn("not trusted", trace.latest().details())
+                    self.assertEqual(port.writes, [POLL])
 
     def test_all_modern_ids_and_read_boundaries(self):
         self.assertEqual(MODELS, EXPECTED)

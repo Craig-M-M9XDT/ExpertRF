@@ -178,13 +178,34 @@ class PanelWorkflow(unittest.TestCase):
         self.assertEqual(wake.events.count(("dtr",True)),2)
         self.assertIn("1.5K-FA status verified",m.control_note.cget("text"))
 
+    def test_taurus_76_byte_replies_reach_the_live_dashboard(self):
+        m = self.m
+        m.port.set("/dev/cu.test")
+        for wire, model in ((b"15T", "1.5K-Taurus"), (b"10T", "1.0K-Taurus")):
+            with self.subTest(model=model):
+                self.amp.data = EXAMPLE.replace(b"20K", wire)
+                m.connect.invoke()
+                self.wait_for(lambda: m.latest and m.status_history.count >= 2)
+                self.assertEqual(m.values[0].cget("text"), model)
+                self.assertEqual(m.latest[1:3], ("Standby", "RX"))
+                self.assertEqual(m.status_history.latest().frame,
+                                 frame(self.amp.data)[:-2] + b",\r\n")
+                self.assertNotIn("Parser: REJECTED", m.status_history.report())
+                if wire == b"10T":
+                    self.assertTrue(m.controls["operate"].instate(["disabled"]))
+                    self.assertTrue(m.controls["tune"].instate(["disabled"]))
+                self.assertEqual(self.amp.keys, [])
+                m.connect.invoke()
+                self.wait_for(lambda: not m.retired)
+                self.assertIsNone(m.latest)
+                self.assertTrue(m.controls["operate"].instate(["disabled"]))
+
     def test_taurus_experimental_and_ambiguous_id_gate(self):
         m=self.m
         for wire,model,eligible in ((b"15T","1.5K-Taurus",True),(b"10T","1.0K-Taurus",True),
                                   (b"10K","1.0K-Taurus?",False)):
             self.amp.data=EXAMPLE.replace(b"20K",wire)
-            # SimulatedAmp uses comma framing only for modern FA; Taurus
-            # has the standard 75-byte reply.
+            # Exercise the standard 75-byte variant and the existing wake limits.
             self.amp.write=lambda packet: self._taurus_reply(packet)
             m.connect.invoke()
             self.wait_for(lambda: m.latest is not None and m.latest[0]==model)

@@ -1,10 +1,12 @@
-# M9XDT AmpSuite v5.1
+# M9XDT AmpSuite v5.1.1
 
-**[Download v5.1 for Windows, macOS and Linux](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.1)** · [v5.1 release notes](RELEASE-5.1.md) · [Model test results](docs/VERIFICATION.md)
+**[Download v5.1.1 for Windows, macOS and Linux](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.1.1)** · [v5.1.1 release notes](RELEASE-5.1.1.md) · [Model test results](docs/VERIFICATION.md)
 
-**Cross-model USB power on (retained from v5.0.8):** [download the updated Windows ZIP](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/download/v5.0.8/M9XDT-AmpSuite-v5.0.8-USB-Power-On-Windows-x64.zip). Direct **USB Power on** is available for previously identified 1.3K-FA, 1.5K-FA, 2K-FA, 1.5K-Taurus and 1.0K-Taurus (confirmed 10T only). Taurus wake is experimental; SPE documents USB remote power but the exact pulse is not yet hardware-verified. Connect once to identify the amp, switch it off (Power off where supported, otherwise physically), then select USB Power on and confirm unchanged direct USB, rear mains ON, front panel OFF and RF/PTT inhibited. The app sends one pulse and requires fresh checksum-valid status from the same model. No wake for startup, ordinary Connect, LAN, original 1K-FA RS-232 or ambiguous ID 10K. Standalone physical test: 2K-FA; community evidence: 1.3K-FA, 1.5K-FA and 2K-FA. Integrated physical verification remains pending. The original v5.0.8 ZIP remains available as rollback.
+**Taurus connection fix.** AmpSuite now accepts both 75-byte and 76-byte status replies from the 1.5K Taurus (`15T`) and 1.0K Taurus (`10T`). The extra byte must be a comma immediately after the two checksum bytes. This change was tested with simulated Taurus replies. Hardware confirmation is pending.
 
-AmpSuite v5.0.7 recognises the 76-byte `15K` status reply from the 1.5K-FA. Close SPE Term, choose **Settings → Connection → USB / serial**, select the amplifier’s COM port and connect. **Settings → Status diagnostics** shows the checksum and parser result. This fix requires no amplifier firmware change.
+For a direct connection, close SPE Term, power on the amp manually in Standby/RX and select **Settings → Connection → USB / serial**. On an Apple Silicon Mac use the arm64 build and select the amplifier’s `/dev/cu.*` device. If the connection fails, use **Settings → Status diagnostics → Export status report**. No amplifier firmware update is needed.
+
+Direct **USB Power on** is available for previously identified 1.3K-FA, 1.5K-FA, 2K-FA, 1.5K-Taurus and 1.0K-Taurus (confirmed 10T only). Taurus wake is experimental; SPE documents USB remote power but the exact pulse is not yet hardware-verified. Connect once to identify the amp, switch it off (Power off where supported, otherwise physically), then select USB Power on and confirm unchanged direct USB, rear mains ON, front panel OFF and RF/PTT inhibited. The app sends one pulse and requires fresh checksum-valid status from the same model. No wake for startup, ordinary Connect, LAN, original 1K-FA RS-232 or ambiguous ID 10K. Standalone physical test: 2K-FA; community evidence: 1.3K-FA, 1.5K-FA and 2K-FA. Integrated physical verification remains pending. The [previous v5.1 packages](https://github.com/Craig-M-M9XDT/M9XDT-SPE-Firmware-Editor/releases/tag/v5.1) remain available for rollback.
 
 The Releases tab has been removed. The editor uses an internal index to recognise local packages. Native packages include the M9XDT RF meter icon. Original 1K-FA support and offline firmware editing remain experimental.
 
@@ -51,8 +53,8 @@ For legacy connection testing, please supply the amplifier hardware series and i
 - **Original Expert 1K-FA:** explicitly select Original 1K-FA RS-232, 9600 baud 8N1. Both documented 35-byte binary status revisions are implemented. Power the amp on manually and use a data-only RS-232 cable with DTR (pin 4) disconnected. Confirm the correct cable against the SPE manuals. Opening a serial adapter can momentarily assert DTR; AmpSuite does not provide remote power-on for this original 1K-FA transport.
 - **Original 1K-FA experimental controls:** monitoring, input, antenna, band, power-level, display and Standby / Operate keys. Commands require fresh validated RX/home status. No automatic tuner, manual L/C, remote OFF, backlight, LCD mirror or menu controls on the legacy protocol until equivalent model-specific checks are verified on hardware. SWR is available in Standby TX only; in Operate the corresponding protocol word is gain, not ATU SWR. Standby power is exciter drive. Legacy temperature is normalized to Celsius.
 - **1.3K-FA, 1.5K-FA and 2K-FA** accept standard 75-byte status and 76-byte replies with a comma after the checksum over modern USB / serial or a compatible LAN-UNIT.
-- **1.5K-Taurus** uses the `15T` identity. The 75-byte parser has been tested in simulation.
-- **1.0K-Taurus** uses the `10T` identity. Controls remain limited to menu and history functions in Standby/RX. The ambiguous `10K` identity remains monitor-only. Both paths have been tested with simulated 75-byte replies.
+- **1.5K-Taurus** uses the `15T` identity. Simulated 75-byte and 76-byte replies passed.
+- **1.0K-Taurus** uses the `10T` identity. Simulated 75-byte and 76-byte replies passed. Front-panel controls remain limited to menu and history functions in Standby/RX. The ambiguous `10K` identity remains monitor-only with 75-byte replies.
 - No vendor executables or amplifier firmware are included in the Windows package.
 
 References: [SPE original first-series protocol](https://www.spetlc.com/images/download/1K-FA/Expert-Protocol-EN.pdf), [SPE original later-series protocol](https://www.spetlc.com/images/download/1K-FA/EXPERT_Protocol_2.pdf), [SPE modern programmer guide](https://www.spetlc.com/images/download/SPE_Application_Programmers_Guide.pdf), [documented Taurus ID clarification](https://g0rvm.uk/spe-expert-amplifiers-programmers-guide/).
@@ -77,11 +79,11 @@ To see the layout without a connection, open **App settings → Front panel**, t
 
 Use the dashboard to send the front-panel TUNE key, open the amplifier’s CAT and antenna menus, and watch the power meter change scale with the 2K-FA. All three meter layouts have adjustable motion and return speed after TX.
 
-The portable native packages include Python, Tk, Pillow and pySerial. No amplifier firmware update is needed. The Windows and Linux executables are unsigned and the macOS application is not Developer ID-notarised. See [platform installation instructions](START-HERE-5.1.md).
+The portable native packages include Python, Tk, Pillow and pySerial. No amplifier firmware update is needed. The Windows and Linux executables are unsigned and the macOS application is not Developer ID-notarised. See [platform installation instructions](START-HERE-5.1.1.md).
 
 ## Set up CAT or antenna assignments on a 2K-FA
 
-1. Close SPE Term and older AmpSuite windows. Extract the package to a new folder and launch AmpSuite as described in [START-HERE-5.1.md](START-HERE-5.1.md). Click the intro to skip it.
+1. Close SPE Term and older AmpSuite windows. Extract the package to a new folder and launch AmpSuite as described in [START-HERE-5.1.1.md](START-HERE-5.1.1.md). Click the intro to skip it.
 2. Leave the radio in receive and the amp in standby. Choose **App settings → Connection → USB / serial**, select the amp’s COM port, press **Done** and **Connect**. F10 also opens the app navigation.
 3. Check that **2K-FA**, **Standby**, **RX** and the intended **INPUT** agree with the amplifier. Check the warning and alarm fields. A reported alarm does not block ordinary menu navigation. TUNE and entering Operate remain separate checked actions.
 4. Open **Amp menu**. This reads the display without sending a setup key. Compare the screen with your amplifier before making a change. If it is missing or differs, the normal SET/navigation keys remain available in RX, including during alarms. The LCD read retries automatically. Watch the physical display before making settings changes; tick **I’m watching the amp’s own LCD** to stop menu mirror requests.

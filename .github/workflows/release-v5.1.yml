@@ -1,16 +1,16 @@
-name: AmpSuite v5.1 native cross-platform release
+name: AmpSuite v5.1.1 native cross-platform release
 on:
   push:
-    branches: ['build/ampsuite-v5.1', 'main']
+    branches: ['build/ampsuite-v5.1.1', 'main']
     paths: ['.github/workflows/release-v5.1.yml', 'package_v51.py']
 permissions:
   contents: read
 concurrency:
-  group: ampsuite-v5.1-${{ github.ref }}
+  group: ampsuite-v5.1.1-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
-    if: github.ref == 'refs/heads/build/ampsuite-v5.1'
+    if: github.ref == 'refs/heads/build/ampsuite-v5.1.1'
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +55,7 @@ jobs:
         run: xvfb-run -a python package_v51.py ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
-          name: AmpSuite-v5.1-${{ matrix.target }}
+          name: AmpSuite-v5.1.1-${{ matrix.target }}
           path: out/*
           if-no-files-found: error
           retention-days: 30
@@ -79,19 +79,19 @@ jobs:
           set -euo pipefail
           api="repos/$GITHUB_REPOSITORY"
           id=$(gh api "$api/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100" | jq -er '
-            [.workflow_runs[] | select(.head_branch == "build/ampsuite-v5.1" and .path == ".github/workflows/release-v5.1.yml" and .status == "completed" and .conclusion == "success")]
+            [.workflow_runs[] | select(.head_branch == "build/ampsuite-v5.1.1" and .path == ".github/workflows/release-v5.1.yml" and .status == "completed" and .conclusion == "success")]
             | sort_by(.id) | last | .id')
-          gh api "$api/actions/runs/$id" | jq -e --arg sha "$GITHUB_SHA" '.head_sha == $sha and .head_branch == "build/ampsuite-v5.1" and .conclusion == "success"'
+          gh api "$api/actions/runs/$id" | jq -e --arg sha "$GITHUB_SHA" '.head_sha == $sha and .head_branch == "build/ampsuite-v5.1.1" and .conclusion == "success"'
           gh api "$api/actions/runs/$id/jobs?per_page=100" | jq -e '
             [.jobs[] | select(.name | startswith("build ("))] | length == 4 and all(.[]; .conclusion == "success")'
           gh api "$api/actions/runs/$id/artifacts?per_page=100" | jq -e '
-            [.artifacts[] | select(.expired | not) | .name] | sort == ["AmpSuite-v5.1-Linux-x64", "AmpSuite-v5.1-Windows-x64", "AmpSuite-v5.1-macOS-arm64", "AmpSuite-v5.1-macOS-x64"]'
+            [.artifacts[] | select(.expired | not) | .name] | sort == ["AmpSuite-v5.1.1-Linux-x64", "AmpSuite-v5.1.1-Windows-x64", "AmpSuite-v5.1.1-macOS-arm64", "AmpSuite-v5.1.1-macOS-x64"]'
           echo "run_id=$id" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.candidate.outputs.run_id }}
-          pattern: AmpSuite-v5.1-*
+          pattern: AmpSuite-v5.1.1-*
           path: out
           merge-multiple: true
       - name: Verify all four native archives and publish a new release
@@ -100,17 +100,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=v5.1
+          tag=v5.1.1
           api="repos/$GITHUB_REPOSITORY"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(gh api "$api/branches/main" --jq '.commit.sha')" = "$GITHUB_SHA"
-          test "$(gh api "$api/releases/latest" --jq '.tag_name')" = v5.0.8
+          test "$(gh api "$api/releases/latest" --jq '.tag_name')" = v5.1
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
              gh api "$api/git/ref/tags/$tag" >/dev/null 2>&1; then
             echo "::error::Tag or release $tag already exists"
             exit 1
           fi
-          files=(M9XDT-AmpSuite-v5.1-Windows-x64.zip M9XDT-AmpSuite-v5.1-Linux-x64.tar.gz M9XDT-AmpSuite-v5.1-macOS-arm64.zip M9XDT-AmpSuite-v5.1-macOS-x64.zip)
+          files=(M9XDT-AmpSuite-v5.1.1-Windows-x64.zip M9XDT-AmpSuite-v5.1.1-Linux-x64.tar.gz M9XDT-AmpSuite-v5.1.1-macOS-arm64.zip M9XDT-AmpSuite-v5.1.1-macOS-x64.zip)
           test "$(find out -maxdepth 1 -type f | wc -l)" -eq 8
           (
             cd out
@@ -126,7 +126,7 @@ jobs:
           assets+=(out/SHA256SUMS.txt)
           expected=$(python -c 'import hashlib,json,sys,pathlib; print(json.dumps({pathlib.Path(p).name:"sha256:"+hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() for p in sys.argv[1:]}))' "${assets[@]}")
           gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --draft --latest=false --notes-file RELEASE-5.1.md --title 'M9XDT AmpSuite v5.1 — Windows, macOS and Linux'
+            --draft --latest=false --notes-file RELEASE-5.1.1.md --title 'M9XDT AmpSuite v5.1.1 — Taurus connection fix'
           id=$(gh api "$api/releases?per_page=100" | jq -er --arg tag "$tag" '.[] | select(.tag_name == $tag and .draft) | .id')
           gh api "$api/releases/$id" > draft.json
           jq -e --arg target "$GITHUB_SHA" --arg tag "$tag" --argjson expected "$expected" '
@@ -143,5 +143,5 @@ jobs:
           ' published.json
           test "$(gh api "$api/git/ref/tags/$tag" --jq '.object.sha')" = "$GITHUB_SHA"
           test "$(gh api "$api/releases/latest" --jq '.tag_name')" = "$tag"
-          gh release view v5.0.8 --repo "$GITHUB_REPOSITORY" --json url
+          gh release view v5.1 --repo "$GITHUB_REPOSITORY" --json url
           jq -r '.html_url, (.assets[] | .browser_download_url)' published.json

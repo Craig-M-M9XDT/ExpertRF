@@ -1,3 +1,26 @@
+# AmpSuite 5.1.1 · Taurus serial and LAN status
+
+The previous parser rejected checksum-valid 76-byte `15T` and `10T` replies. The regression tests reproduced this with simulated packets. The new parser allows one comma at offset 73, after the two checksum bytes at offsets 71 and 72. It checks the same 67-byte payload, sum and CR/LF in both sizes. The unknown `10K` variant remains restricted.
+
+| Amplifier | Identifier | Accepted status bytes | v5.1.1 evidence |
+| --- | --- | --- | --- |
+| 1.5K Taurus | `15T` | 75, 76 | Simulated status and dashboard |
+| 1.0K Taurus | `10T` | 75, 76 | Simulated status and dashboard, restricted controls |
+| 1.3K-FA | `13K` | 75, 76 | Three recorded replies and simulation |
+| 1.5K-FA | `15K` | 75, 76 | One recorded reply and simulation |
+| 2K-FA | `20K` | 75, 76 | 153 recorded replies and simulation |
+| Original 1K-FA | `0x80`, `0xA0`, `0xA1` | 35 | Simulated binary RS-232 |
+| Unconfirmed identity | `10K` | 75 | Simulated, monitor-only |
+
+- The public matrix covers 14 formats, 921 two-part splits, 935 truncations and 7,480 single-bit changes. Both Taurus IDs are checked with warning and alarm fields, TX restrictions, simulated wake verification and dashboard disconnects.
+- The transport tests use local TCP on every platform and virtual serial port pairs where the operating system provides `openpty`. They send no commands to physical devices.
+- All 228 tests passed locally with the desktop displayed, including the 40-file PK1–PK5 collection and three early repair samples. Public builds omit the private data. Eleven tests require those files.
+- A separate local replay checked 157 recorded FA replies including repeated samples, each at all 75 split points. All 11,775 replays passed. The recorded 2K-FA LCD reply decoded at all 370 split points.
+
+Physical Taurus and original 1K-FA verification is still outstanding. In particular, an actual 76-byte Taurus report has yet to confirm the simulated format. To check the connection, compare Standby/RX, model and warning fields with the amplifier. If a reply is rejected, export the status report from Settings. No RF transmission is needed.
+
+The results below describe earlier versions.
+
 # AmpSuite 5.1 · Performance and native packages
 
 The v5.1 performance development build received a checksum-valid 76-byte reply from M9XDT’s physical 2K-FA on Windows in Operate/RX, with a 21.9 ms host status exchange and no warnings or alarms. This is one RX sample, not a sustained-throughput or TX validation. Faster TX cadence is covered by deterministic scheduling tests; physical macOS/Linux USB and other-model performance remain to be verified. Native CI runs full public tests and a packaged startup check for each release target.

@@ -19,7 +19,7 @@ def main():
                   if reason not in permitted]
     if unexpected:
         print("Unexpected skipped tests:", unexpected)
-    return int(not result.wasSuccessful() or bool(unexpected) or result.testsRun < 223)
+    return int(not result.wasSuccessful() or bool(unexpected) or result.testsRun < 227)
 
 
 if __name__ == "__main__":

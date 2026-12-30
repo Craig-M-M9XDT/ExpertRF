@@ -76,18 +76,19 @@ class WakeTests(unittest.TestCase):
     def test_cross_model_fresh_status_required(self):
         for wire, model in ((b"13K","1.3K-FA"), (b"15K","1.5K-FA"), (b"20K","2K-FA"),
                             (b"15T","1.5K-Taurus"), (b"10T","1.0K-Taurus")):
-            with self.subTest(model=model):
-                data=CAPTURE[4:71].replace(b"20K",wire)
-                raw=CAPTURE[:4]+data+sum(data).to_bytes(2,"little")+b"\r\n"
-                wake,verify=Port(),Port(raw)
-                stop=Mock(spec=threading.Event); stop.is_set.return_value=False; stop.wait.return_value=False
-                with patch("amp_connection.open_endpoint",side_effect=[wake,verify]) as opened:
-                    handle,status=open_woken_endpoint(ENDPOINT,stop,expected_model=model)
-                self.assertEqual(status[0],model)
-                self.assertIs(handle,verify)
-                self.assertEqual(wake.events,[("dtr",True),("dtr",False),("rts",True),("dtr",True),("rts",False),("close",)])
-                self.assertEqual(verify.events,[("clear",),("write",REQUEST)])
-                self.assertEqual(opened.call_count,2)
+            for ending in (b"\r\n", b",\r\n"):
+                with self.subTest(model=model, ending=ending):
+                    data=CAPTURE[4:71].replace(b"20K",wire)
+                    raw=CAPTURE[:4]+data+sum(data).to_bytes(2,"little")+ending
+                    wake,verify=Port(),Port(raw)
+                    stop=Mock(spec=threading.Event); stop.is_set.return_value=False; stop.wait.return_value=False
+                    with patch("amp_connection.open_endpoint",side_effect=[wake,verify]) as opened:
+                        handle,status=open_woken_endpoint(ENDPOINT,stop,expected_model=model)
+                    self.assertEqual(status[0],model)
+                    self.assertIs(handle,verify)
+                    self.assertEqual(wake.events,[("dtr",True),("dtr",False),("rts",True),("dtr",True),("rts",False),("close",)])
+                    self.assertEqual(verify.events,[("clear",),("write",REQUEST)])
+                    self.assertEqual(opened.call_count,2)
 
     def test_unknown_and_legacy_models_rejected_before_open(self):
         for model in ("1.0K-Taurus?", "1K-FA", "unknown", None):
