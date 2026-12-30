@@ -21,7 +21,9 @@ def main():
                   if reason not in permitted]
     if unexpected:
         print("Unexpected skipped tests:", unexpected)
-    return int(not result.wasSuccessful() or bool(unexpected) or result.testsRun < 269)
+    # Windows does not define the POSIX-only virtual serial test.
+    minimum = 268 if sys.platform == "win32" else 269
+    return int(not result.wasSuccessful() or bool(unexpected) or result.testsRun < minimum)
 
 
 if __name__ == "__main__":
