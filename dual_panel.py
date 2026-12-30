@@ -73,7 +73,7 @@ class RFBar(tk.Canvas):
         self.bind("<Configure>", self.redraw)
 
     def show(self, status):
-        values = (power_face(status).watts,status[2],status[4]) if status else None
+        values = (power_face(status),status[2],status[4]) if status else None
         if values != self.data:
             self.data = values
             self.redraw()
@@ -83,10 +83,11 @@ class RFBar(tk.Canvas):
         w = self.winfo_width()
         if w < 100:
             return
-        limit, state, raw = self.data or (None,None,"")
+        face, state, raw = self.data or (None,None,"")
+        limit = face.watts if face else None
         watts = int(raw) if raw.isdigit() and state=="TX" else None
         value = format_value(watts, " W") if state!="RX" else "RX"
-        self.create_text(13,20,text="RF OUT",fill=SUB,anchor="w",font=ui_font(-12,bold=True))
+        self.create_text(13,20,text="RF DRIVE" if face and face.drive else "RF OUT",fill=SUB,anchor="w",font=ui_font(-12,bold=True))
         self.create_text(w-13,21,text=value,fill=AMBER if watts and watts>limit else self.accent if self.data else SUB,anchor="e",
                          font=ui_font(-27,mono=True,bold=True))
         count = 54

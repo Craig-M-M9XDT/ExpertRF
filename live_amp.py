@@ -463,6 +463,10 @@ class Monitor:
         self.demo_model.pack(side="left")
         self.demo_level = ttk.Combobox(preview, state="readonly", width=7)
         self.demo_level.pack(side="left", padx=5)
+        self.demo_drive = tk.BooleanVar(value=False)
+        self.demo_drive_button = ttk.Checkbutton(preview, text="Standby", variable=self.demo_drive,
+                                                command=self.refresh_meters)
+        self.demo_drive_button.pack(side="left")
         self.set_demo_levels()
         self.demo_model.bind("<<ComboboxSelected>>", self.set_demo_levels)
         self.demo_level.bind("<<ComboboxSelected>>", self.refresh_meters)
@@ -1146,7 +1150,8 @@ class Monitor:
         self.ui_updates.enabled(self.demo_button, not (connected or self.latest))
         demo = self.meter_demo.get() and not connected and self.latest is None
         self.ui_updates.enabled(self.demo_model, demo)
-        self.ui_updates.enabled(self.demo_level, demo)
+        self.ui_updates.enabled(self.demo_drive_button, demo)
+        self.ui_updates.enabled(self.demo_level, demo and not self.demo_drive.get())
         source = self.latest
         if demo:
             if self.demo_start is None:
@@ -1155,8 +1160,10 @@ class Monitor:
             wave = math.sin((now-self.demo_start)*2.4)
             source = list(DEMO_STATUS)
             source[0], source[5] = self.demo_model.get(), self.demo_codes[self.demo_level.get()]
+            if self.demo_drive.get():
+                source[1] = "Standby"
             face = power_face(source)
-            source[4] = str(round(face.watts * (.49 + .22*wave)))
+            source[4] = str(round(face.watts * ((.2 + .12*wave) if face.drive else (.49 + .22*wave))))
             source[10] = 1.28+.18*wave
             source[11] = 1.55+.25*wave
             voltage = {"LOW": 32, "HALF": 30, "MID": 38, "FULL": 44, "MAX": 48}[face.level]
@@ -1166,12 +1173,13 @@ class Monitor:
             if self.temp_scale.get() == "°F" and source[0] != LEGACY_MODEL:
                 temp = temp*1.8 + 32
             current = float(source[4]) / (voltage*.65)
-            source[12:15] = (voltage+wave, current, temp)
+            source[12:15] = (None, None, temp) if face.drive else (voltage+wave, current, temp)
             self.demo_due = now + POLL_INTERVAL
         else:
             self.demo_start = self.demo_due = None
         if demo:
-            caption = f"DEMO • {source[0]}  /  {face.level}  /  0–{face.watts} W"
+            scale_name = "STANDBY" if face.drive else face.level
+            caption = f"DEMO • {source[0]}  /  {scale_name}  /  0–{face.watts} W"
             color = "#FFB84D"
         elif source:
             caption = f"{source[0]}  /  {source[1]}  /  {source[2]}"
@@ -1187,7 +1195,7 @@ class Monitor:
         self.ui_updates.configure(self.sink_temperatures, text=extra)
         readings = list(meter_readings(source, self.temp_scale.get()) if demo or readings is None else readings)
         if demo:
-            avg, peak = round(face.watts*.45), round(face.watts*.72)
+            avg, peak = (40, 65) if face.drive else (round(face.watts*.45), round(face.watts*.72))
             peaks = [peak, 1.48, voltage+1, peak/(voltage*.65), 1.88, temp+2]
         else:
             avg, peak = self.samples.values(now)
@@ -1249,7 +1257,8 @@ class Monitor:
         self.refresh_controls()
         self.refresh_meters(readings=readings)
         legacy = bool(data and data[0] == LEGACY_MODEL)
-        self.ui_updates.configure(self.readout_titles[4], text="DRIVE W" if legacy and data[1]=="Standby" else "OUT W")
+        face = power_face(data)
+        self.ui_updates.configure(self.readout_titles[4], text="DRIVE W" if face.drive else "OUT W")
         self.ui_updates.configure(self.readout_titles[10], text="SWR (STBY)" if legacy else "ATU SWR")
         self.ui_updates.configure(self.readout_titles[14], text="TEMP °C" if legacy else "TEMP")
         for i, label in self.values.items():
@@ -1257,7 +1266,7 @@ class Monitor:
             if i == 10 and data:
                 val = self.meters[1].reading.readout
             if i == 5 and data:
-                val = power_face(data).level
+                val = face.level
             if i == 7 and panel_tune_case(data):
                 val += "t"
             color = "#00B4D8"

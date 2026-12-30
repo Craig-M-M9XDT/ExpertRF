@@ -170,7 +170,7 @@ function render(s){
   const ratio=limit&&watts!==null?Math.min(1,watts/limit):0;
   c.querySelector(".fill").style.clipPath="inset(0 "+(100-100*ratio)+"% 0 0)";
   const scale=c.querySelector(".scale"), over=!!limit&&watts>limit;
-  scale.textContent=limit?(over?"Outside scale · ":"")+"0–"+limit+" W":"";
+  scale.textContent=limit?(over?"Outside scale · ":"")+(a.rf_drive?"Drive · ":"")+"0–"+limit+" W":"";
   scale.classList.toggle("over",over);
   for(const [,key] of fields){
    let value=key==="level"?a?.level_label:a?.[key];

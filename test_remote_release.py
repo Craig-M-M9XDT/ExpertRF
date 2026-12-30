@@ -170,7 +170,8 @@ class ModelBoundaryTests(unittest.TestCase):
                 self.assertEqual(amp["model"], EXPECTED[wire])
                 self.assertEqual(amp["level"], "L")
                 self.assertEqual(amp["level_label"], {"10T":"HALF", "10K":"L"}.get(wire, "LOW"))
-                self.assertEqual(amp["rf_scale_w"], {"20K":600, "10K":1000}.get(wire, 500))
+                self.assertEqual(amp["rf_scale_w"], 1000 if wire == "10K" else 200)
+                self.assertEqual(amp["rf_drive"], wire != "10K")
                 self.assertIsNone(data["amplifiers"]["B"])
                 if wire in ("13K", "15K", "20K"):
                     self.assertIn("input", data["allowed"]["A"])

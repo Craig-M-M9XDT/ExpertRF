@@ -200,7 +200,7 @@ class RemoteHub:
             face = power_face(s)
             appearance = getattr(getattr(station, "monitor", None), "appearance", None)
             ranges, unit = remote_ranges(s[0], getattr(appearance, "temp_scale", "As reported"))
-            amps[r].update(level_label=face.level, rf_scale_w=face.watts,
+            amps[r].update(level_label=face.level, rf_scale_w=face.watts, rf_drive=face.drive,
                            meter_ranges=ranges, temperature_unit=unit)
             amps[r]["age_ms"] = round(max(0, now-link.sample.stamp)*1000)
         total = delta = None

@@ -7,7 +7,8 @@ No amplifier firmware change is needed.
 ## Preview the amplifier meters
 
 With the amplifier disconnected, open **Settings → Front panel**. Tick
-**Preview meters**, choose a model and level, then select **Done**. Try
+**Preview meters**, choose a model and level, then select **Done**. Tick
+**Standby** to see the radio's drive meter in place of the PA output. Try
 Analogue, Segmented bars and RAG fade. Preview figures are simulated.
 When connected, AmpSuite uses the reported model, band and level. The scale
 endpoints are display markings only. An over-range reading keeps its number.

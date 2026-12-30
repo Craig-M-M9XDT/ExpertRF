@@ -51,15 +51,15 @@ class ScaleMatrix(unittest.TestCase):
 
     def test_13k_four_metre_scale_is_selected_by_band_code_only(self):
         for code, full in zip("LMH", (200,400,800)):
-            s = parse_status(fixture("13K",True,(b",09,",b",11,"),(b",L,",f",{code},".encode())))
+            s = parse_status(fixture("13K",True,(b"S,R",b"O,T"),(b",09,",b",11,"),(b",L,",f",{code},".encode())))
             self.assertEqual(power_face(s).watts, full)
         for model, full in (("15K",1600),("20K",2400),("15T",1600)):
-            s = parse_status(fixture(model,False,(b",09,",b",11,"),(b",L,",b",H,")))
+            s = parse_status(fixture(model,False,(b"S,R",b"O,T"),(b",09,",b",11,"),(b",L,",b",H,")))
             self.assertEqual(power_face(s).watts, full)
 
     def test_no_fictitious_taurus_third_setting(self):
         for model, code in (("10T","H"),("10K","M"),("10K","L")):
-            s = parse_status(fixture(model,False,(b",L,",f",{code},".encode())))
+            s = parse_status(fixture(model,False,(b"S,R",b"O,T"),(b",L,",f",{code},".encode())))
             self.assertEqual(power_face(s).level, code)
             self.assertEqual(power_face(s).watts, 1000)
 
@@ -118,3 +118,16 @@ class ScaleMatrix(unittest.TestCase):
                         replace(cap, monotonic=cap.monotonic+1),
                         replace(cap, status=None)):
                 self.assertEqual(display_status(status,bad,cap.monotonic), status)
+
+    def test_standby_tx_is_exciter_drive_for_each_modern_model_and_level(self):
+        for key in ("13K","15K","20K","15T","10T"):
+            for extended in (False, True):
+                for code in ("LM" if key == "10T" else "LMH"):
+                    for band in ("09","11"):
+                        s = parse_status(fixture(key,extended,(b"S,R",b"S,T"),(b",L,",f",{code},".encode()),
+                                                 (b",09,",f",{band},".encode()), (b"0000",b"0007")))
+                        rf = meter_readings(s)[0]
+                        self.assertEqual((rf.title,rf.readout), ("RF DRIVE","7 W"))
+                        self.assertEqual(rf.ticks, (0,12.5,25,37.5,50) if band=="11" and key!="20K"
+                                         else (0,50,100,150,200))
+                        self.assertEqual(rf_reading(s,7,"RF OUTPUT • AVG").title,"RF DRIVE • AVG")

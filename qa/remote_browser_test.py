@@ -57,8 +57,10 @@ def exercise(browser, digest):
             enter_token()
 
         meter = page.locator(".card:visible")
-        expect(meter.locator(".scale")).to_have_text("0–600 W")
+        expect(meter.locator(".scale")).to_have_text("Drive · 0–200 W")
         expect(meter.locator(".power")).to_have_text("RX")
+        case.change(lambda: setattr(case.port, "mode", "O"))
+        expect(meter.locator(".scale")).to_have_text("0–600 W")
         case.change(lambda: setattr(case.bench, "case", "TX sample"))
         expect(meter.locator(".power")).to_have_text("1850 W")
         expect(meter.locator(".scale")).to_have_text("0–2400 W")
@@ -69,8 +71,9 @@ def exercise(browser, digest):
         hidden = meter.locator(".fill").evaluate("el => parseFloat(el.style.clipPath.split(' ')[1])")
         assert abs(hidden - 100*(1-1850/2400)) < .01
         assert not page.locator(".card:visible button:enabled").count()
+        case.change(lambda: setattr(case.port, "mode", "S"))
         case.change(lambda: setattr(case.bench, "case", "Standby"))
-        expect(meter.locator(".scale")).to_have_text("0–600 W")
+        expect(meter.locator(".scale")).to_have_text("Drive · 0–200 W")
         assert not page.locator(".card:visible button:enabled").count()
         case.arm()
         page.locator(".card:visible button", has_text="Input").click()

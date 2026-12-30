@@ -16,7 +16,8 @@ class PowerFace:
 
     @property
     def ticks(self):
-        return tuple(self.watts * i // 4 for i in range(5))
+        step = self.watts // 4 if self.watts % 4 == 0 else self.watts / 4
+        return tuple(step * i for i in range(5))
 
 
 # Do not infer a hardware series from a model ID, filename or measured watts.
@@ -53,14 +54,18 @@ def power_face(status):
     levels = LEVELS.get(model)
     if model == "1.3K-FA" and status[3] == "11":
         levels = FOUR_METRES
+    if levels and status[1] == "Standby":
+        # The RTX meter shows exciter drive while the PA is bypassed.
+        # The smaller modern units have a separate 4 m input range.
+        four = status[3] == "11" and model not in ("2K-FA", "1K-FA")
+        name = level_labels(model).get(level, level)
+        return PowerFace(name, 50 if four else 200, drive=True)
     if not levels or level not in levels:
         # The ambiguous 10K ID and unexpected level codes must not be
         # promoted to a verified setting. Keep the raw code on screen.
         return PowerFace(level, max(levels.values()) if levels else
                          (1000 if model == "1.0K-Taurus?" else 2400))
     name = level_labels(model)[level]
-    if model == "1K-FA" and status[1] == "Standby":
-        return PowerFace(name, 200, drive=True)
     return PowerFace(name, levels[level])
 
 

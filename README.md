@@ -117,7 +117,7 @@ If the 2K-FA screen is still dark, select **Amp menu…** beside the buttons. In
 
 To try the meters without any equipment, go to **Settings → Front panel**, tick **Preview meters**, choose the amplifier and power setting, then select **Done**. The preview stays offline. Connecting disables it. In live use, the received status selects the scale in all three layouts, for Instant, AVG and sample peak. Changing amplifier, band, mode or level clears the RF sample history.
 
-The table gives the **last mark on each dial in watts**, with four equal intervals from zero. RF below full scale stays proportional. The number keeps the reported value even when a pointer reaches the end stop. Display endpoints and colours do not set amplifier output or change protection.
+The table gives the **last mark on each output dial in Operate, in watts**, with four equal intervals from zero. RF below full scale stays proportional. The number keeps the reported value even when a pointer reaches the end stop. Display endpoints and colours do not set amplifier output or change protection.
 
 | SPE Expert model | LOW | MID | MAX | HALF | FULL | PA current |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -129,6 +129,7 @@ The table gives the **last mark on each dial in watts**, with four equal interva
 | 1.0K-Taurus (10T) | — | — | — | 500 | 1,000 | 0–50 A |
 | Original 1K-FA | — | — | — | 600 | 1,200 | 0–50 A |
 
+- **Standby.** The selected power level remains visible. The RF meter now shows exciter drive up to 200 W on all six supported families, switching to a 50 W face on the smaller modern units when the status reports band 11. It returns to the corresponding output scale in Operate. Tick **Standby** in the offline preview to check drive mode.
 - **Series and ratings.** The modern status reply gives a model and level without a hardware series. For example, early 1.3K-FA manuals list 450/800 W for Low/Mid and later ones list 500/900 W. Their meter faces both end at 500/1,000 W. AmpSuite uses shared markings where confirmed across samples. Never use a meter endpoint as a drive target.
 - **Two-level models.** The PK5 sample associates L and M with Half and Full. Confirm this against the physical Taurus. An unexpected H retains its raw label. An unidentified 10K stays on a neutral 1,000 W face with the raw level. Original 1K-FA uses its own protocol, including a 200 W drive face in Standby and a single Standby SWR reading. Its gain field never supplies antenna SWR.
 - **Voltage and SWR.** PA voltage uses the panel's 0–60 V scale. ATU-side SWR uses a closer 1–3 view and antenna SWR uses 1–5. SWR is independent on each side and is blank during RX. A missing or invalid reading stays blank. Where available the 2K-FA shows upper heatsink, lower heatsink and combiner temperatures separately.
