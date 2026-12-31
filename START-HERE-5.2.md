@@ -53,3 +53,11 @@ package. Keep any local backup of settings private. Review permissions
 before restarting a remote service.
 
 See REMOTE-PREVIEW.md in this package for connection details and limits.
+
+## Support ExpertRF development
+
+ExpertRF is developed independently by Craig Magee (M9XDT). If you find the software useful and would like to support ongoing development, testing and documentation, voluntary donations are welcome.
+
+**[Donate via PayPal](https://paypal.me/CraigM9XDT)**
+
+Donations are entirely optional and are not required to use ExpertRF. Thank you for your support. 73, M9XDT.
