@@ -128,7 +128,7 @@ def exercise(browser, digest, engine="Chromium"):
           };
         }""")
         input_key.click()
-        page.wait_for_function("window.commandScrollTest.stage===1")
+        page.wait_for_function("() => window.commandScrollTest.stage===1")
         expect(page.locator("#message")).to_have_text("Confirmed")
         assert case.port.keys == [1]
         assert page.locator("#cards").is_visible()
@@ -138,7 +138,7 @@ def exercise(browser, digest, engine="Chromium"):
         page.evaluate("send('A','input')")
         assert case.port.keys == [1]
         page.evaluate("window.commandScrollTest.releaseFirst()")
-        page.wait_for_function("window.commandScrollTest.stage===2")
+        page.wait_for_function("() => window.commandScrollTest.stage===2")
         expect(page.locator("#connection")).to_have_text("STATUS UNAVAILABLE")
         assert page.locator("#cards").is_visible()
         expect(input_key).to_be_disabled()
