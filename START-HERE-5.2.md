@@ -1,7 +1,7 @@
-# M9XDT ExpertRF 5.2.2 (browser scroll test)
+# M9XDT ExpertRF 5.2.2
 
-Test build retaining the dashboard scroll position after remote amplifier commands. Keep the previous
-[v5.2.0 package](https://github.com/Craig-M-M9XDT/ExpertRF/releases/tag/v5.2.0) in a separate folder.
+Maintenance release retaining the dashboard scroll position after remote amplifier commands. Keep the previous
+[v5.2.1 package](https://github.com/Craig-M-M9XDT/ExpertRF/releases/tag/v5.2.1) in a separate folder.
 No amplifier firmware change is needed.
 
 ## Preview the amplifier meters

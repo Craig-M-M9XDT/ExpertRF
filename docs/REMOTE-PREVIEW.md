@@ -1,4 +1,4 @@
-# ExpertRF Remote 5.2.2 test
+# ExpertRF Remote 5.2.2
 
 Start in **Live amplifier → Remote…** for one amplifier. Check the model limits below before enabling control.
 The single view uses its existing USB or LAN connection and one optional

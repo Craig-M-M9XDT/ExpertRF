@@ -64,7 +64,7 @@ jobs:
       - name: Upload release packages and checksums
         uses: actions/upload-artifact@v4
         with:
-          name: ExpertRF-v5.2.1-${{ matrix.target }}
+          name: ExpertRF-v5.2.2-${{ matrix.target }}
           path: out/*
           if-no-files-found: error
           retention-days: 30
@@ -75,8 +75,8 @@ jobs:
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: ExpertRF-Headless-Pi-v5.2.1
-          path: headless-package/ExpertRF-Headless-Pi-v5.2.1.zip
+          name: ExpertRF-Headless-Pi-v5.2.2
+          path: headless-package/ExpertRF-Headless-Pi-v5.2.2.zip
           if-no-files-found: error
           retention-days: 30
   browser:
@@ -118,14 +118,14 @@ jobs:
           pattern: ExpertRF-*
           merge-multiple: true
           path: release-assets
-      - name: Publish v5.2.1 after all checks pass
+      - name: Publish v5.2.2 after all checks pass
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
-          if gh release view v5.2.1 >/dev/null 2>&1; then
-            echo "v5.2.1 is already published"
+          if gh release view v5.2.2 >/dev/null 2>&1; then
+            echo "v5.2.2 is already published"
             exit 0
           fi
-          gh release create v5.2.1 release-assets/* --target "$RELEASE_SHA" --title "ExpertRF v5.2.1" --notes-file RELEASE-5.2.1.md
+          gh release create v5.2.2 release-assets/* --target "$RELEASE_SHA" --title "ExpertRF v5.2.2" --notes-file RELEASE-5.2.2.md
