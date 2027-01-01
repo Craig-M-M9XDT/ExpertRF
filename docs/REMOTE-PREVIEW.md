@@ -1,4 +1,4 @@
-# ExpertRF Remote 5.2.0
+# ExpertRF Remote 5.2.1 test
 
 Start in **Live amplifier → Remote…** for one amplifier. Check the model limits below before enabling control.
 The single view uses its existing USB or LAN connection and one optional
@@ -76,14 +76,15 @@ Existing saved verifiers continue to work.
 There are no certificate/key prompts. If you previously set up Test 4's
 HTTPS login, replace the account with your chosen password. The old
 HTTPS account still works as configured until you replace it.
-Open the displayed URL; the browser's standard HTTP Digest SHA-256
-prompt asks for username/password. The browser sends a one-use proof,
+Open the displayed HTTP URL. ExpertRF's own sign-in form asks for
+username/password; it no longer relies on a native browser pop-up. The browser sends a one-use proof,
 not the password; the stored verifier is password-equivalent for this
 realm and must be kept private. The API session token is short-lived,
 peer-bound, in page memory, and revoked on Disconnect or server stop.
-The browser may retain its own login prompt credentials. Close the
-private browser window to clear these. Browser SHA-256 Digest support
-must be verified on the intended device; Marcus's SPE driver is separate.
+The browser may offer to remember your password. Sign out when finished.
+The form uses the existing SHA-256 Digest verifier, without requiring
+Web Crypto's secure-context API on private-LAN HTTP. Marcus's SPE driver
+is separate. The 5.2.1 test requires physical iPhone/Safari confirmation.
 
 HTTP Digest authenticates the client but does not encrypt traffic or
 verify the server. Use only an isolated trusted LAN or an encrypted

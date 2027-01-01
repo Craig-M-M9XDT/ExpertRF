@@ -95,13 +95,12 @@ class LoginChangeTests(unittest.TestCase):
 class QueuedLoginTests(unittest.TestCase):
     def test_disconnect_cancels_queued_control_before_dispatch(self):
         import json
-        import re
         import threading
         from urllib.request import Request, urlopen
         from urllib.error import HTTPError
         from remote_gateway import Gateway
         from test_remote_gateway import RemoteTests
-        from test_remote_digest import USER, PASSWORD, proof
+        from test_remote_digest import USER, PASSWORD, form_proof
 
         station = RemoteTests()
         with patch("test_remote_gateway.Gateway",
@@ -120,9 +119,11 @@ class QueuedLoginTests(unittest.TestCase):
             with response:
                 return response.status, response.headers, response.read()
 
-        challenge = call("")[1]["WWW-Authenticate"]
-        page = call("", proof(challenge))[2].decode()
-        auth = "Bearer " + re.search(r'let token="([A-Za-z0-9_-]+)"', page)[1]
+        status, _, data = call("api/v1/auth/start", body={})
+        self.assertEqual(status, 200)
+        status, _, data = call("api/v1/auth/finish", body=form_proof(json.loads(data)))
+        self.assertEqual(status, 200)
+        auth = "Bearer " + json.loads(data)["token"]
         station.arm()
         station.paused.set()
         try:

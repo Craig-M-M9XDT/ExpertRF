@@ -95,6 +95,54 @@ async function postAuth(path,obj){
  if(!r.ok)throw Error("Login failed or expired");
  return r.json();
 }
+// SHA-256 for ASCII Digest inputs on plain private-LAN HTTP, where
+// Web Crypto's subtle.digest is unavailable. Uses the FIPS 180-4 round
+// constants and padding; never transmits the passphrase or stored HA1.
+function sha256Ascii(text){
+ if(!/^[\x00-\x7f]*$/.test(text))throw Error("Use printable ASCII login details");
+ const k=[
+  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+ const h=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
+ const bytes=enc.encode(text), data=new Uint8Array(Math.ceil((bytes.length+9)/64)*64);
+ data.set(bytes);data[bytes.length]=0x80;
+ const view=new DataView(data.buffer);view.setUint32(data.length-4,bytes.length*8);
+ const w=new Uint32Array(64), rotr=(x,n)=>(x>>>n)|(x<<(32-n));
+ for(let off=0;off<data.length;off+=64){
+  for(let j=0;j<16;j++)w[j]=view.getUint32(off+j*4);
+  for(let j=16;j<64;j++){
+   const a=w[j-15], b=w[j-2];
+   w[j]=(w[j-16]+(rotr(a,7)^rotr(a,18)^(a>>>3))+w[j-7]+(rotr(b,17)^rotr(b,19)^(b>>>10)))>>>0;
+  }
+  let [a,b,c,d,e,f,g,z]=h;
+  for(let j=0;j<64;j++){
+   const t1=(z+(rotr(e,6)^rotr(e,11)^rotr(e,25))+((e&f)^(~e&g))+k[j]+w[j])>>>0;
+   const t2=((rotr(a,2)^rotr(a,13)^rotr(a,22))+((a&b)^(a&c)^(b&c)))>>>0;
+   z=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;
+  }
+  [a,b,c,d,e,f,g,z].forEach((v,j)=>{h[j]=(h[j]+v)>>>0;});
+ }
+ return Array.from(h,v=>v.toString(16).padStart(8,"0")).join("");
+}
+async function digestProof(username,password){
+ if(!/^[A-Za-z0-9_.@-]{1,64}$/.test(username)||!(/^[ -~]{4,128}$/).test(password))throw Error("Check username and password");
+ if(!globalThis.crypto||!crypto.getRandomValues)throw Error("This browser cannot create a secure login nonce");
+ const {realm,nonce}=await postAuth("start",{});
+ if(realm!=="AmpSuite Remote"||typeof nonce!=="string"||!(/^[A-Za-z0-9_-]{43}$/).test(nonce))throw Error("Invalid server challenge");
+ const cnonce=Array.from(crypto.getRandomValues(new Uint8Array(24)),v=>v.toString(16).padStart(2,"0")).join("");
+ const ha1=sha256Ascii(username+":"+realm+":"+password);
+ const ha2=sha256Ascii("POST:/api/v1/auth/finish");
+ const response=sha256Ascii(ha1+":"+nonce+":00000001:"+cnonce+":auth:"+ha2);
+ const answer=await postAuth("finish",{username,nonce,cnonce,response});
+ if(typeof answer.token!=="string"||!(/^[A-Za-z0-9_-]{43}$/).test(answer.token))throw Error("Invalid login session");
+ return answer.token;
+}
 async function hmac256(key,data){
  const k=await crypto.subtle.importKey("raw",key,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
  return new Uint8Array(await crypto.subtle.sign("HMAC",k,data));
@@ -122,9 +170,9 @@ async function passwordProof(username,password){
 }
 function showAccess(){
  const active=!!token;
- q("username").hidden=active||!accountMode||digestMode;
+ q("username").hidden=active||!accountMode;
  q("username").required=!q("username").hidden;
- q("token").hidden=active||digestMode;
+ q("token").hidden=active;
  q("token").required=!q("token").hidden;
  q("login").hidden=active;
  q("logout").hidden=!active;
@@ -137,16 +185,11 @@ async function authMode(){
   if(!r.ok)throw Error();
   const mode=await r.json();accountMode=!!mode.password;digestMode=!!mode.digest;
   showAccess();
-  if(digestMode){
-   q("login").textContent="Sign in";q("login").disabled=false;
-   q("message").textContent="Username/password login • trusted LAN or encrypted VPN only";
-   if(token){q("message").textContent="Connecting…";poll(++epoch);}
-   return;
-  }
   q("login").textContent=accountMode?"Sign in":"Connect";
-  q("token").placeholder=accountMode?"Local passphrase":"Access token from ExpertRF";
+  q("token").placeholder=accountMode?"Password":"Access token from ExpertRF";
+  q("token").setAttribute("aria-label",accountMode?"Password":"Access token");
   q("token").autocomplete=accountMode?"current-password":"off";
-  q("message").textContent=accountMode?"Sign in using your locally configured username and passphrase.":"Enter the temporary access token displayed in ExpertRF.";
+  q("message").textContent=digestMode?"Sign in using your ExpertRF username and password. Trusted LAN or encrypted VPN only.":accountMode?"Sign in using your locally configured username and passphrase.":"Enter the temporary access token displayed in ExpertRF.";
   q("login").disabled=false;
  }catch(_){q("message").textContent="Unable to determine login mode. Reload the page.";}
 }
@@ -264,11 +307,10 @@ function endSession(message){
 }
 q("auth").onsubmit=async e=>{
  e.preventDefault();if(accountMode===null||token||q("login").disabled)return;
- if(digestMode){location.reload();return;}
  const current=++epoch;render(null);q("login").disabled=true;
  let secret=q("token").value;q("token").value="";q("message").textContent="Connecting…";
  try{
-  const next=accountMode?await passwordProof(q("username").value,secret):secret.trim();
+  const next=accountMode?await (digestMode?digestProof:passwordProof)(q("username").value,secret):secret.trim();
   if(current!==epoch){await revoke(next);return;}
   if(!next)throw Error("Enter the station access token.");
   token=next;showAccess();poll(current);
@@ -278,7 +320,7 @@ q("auth").onsubmit=async e=>{
 q("logout").onclick=async()=>{
  const prior=endSession("Disconnecting…"),current=epoch;
  const ok=await revoke(prior);
- if(current===epoch)q("message").textContent=!ok?"Disconnected here. Server sign-out is unconfirmed.":digestMode?"Disconnected. Close the private browser window to clear saved credentials.":"Disconnected.";
+ if(current===epoch)q("message").textContent=!ok?"Disconnected here. Server sign-out is unconfirmed.":"Disconnected.";
 };
 // A reload must release the previous slot. The station also enforces expiry.
 window.addEventListener("pagehide",()=>{

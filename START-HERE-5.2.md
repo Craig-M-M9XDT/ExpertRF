@@ -1,6 +1,6 @@
-# M9XDT ExpertRF 5.2.0
+# M9XDT ExpertRF 5.2.1 (browser login test)
 
-Release build for testing one SPE Expert amplifier. Keep the published
+Test build fixing mobile browser sign-in for an existing ExpertRF installation. Keep the published
 [v5.1.1 package](https://github.com/Craig-M-M9XDT/ExpertRF/releases/tag/v5.1.1) in a separate folder.
 No amplifier firmware change is needed.
 
@@ -32,7 +32,7 @@ the separate SmartSDR TCP connection.
 1. In **Live amplifier**, connect normally and verify the model and Standby/RX on both screens. Check the model limits below before enabling keys.
 2. Open **Remote…**. Leave the address at 127.0.0.1 for a local check, the browser port at 8787 and the SmartSDR peer blank. Review any restored Test 7 permissions before starting.
 3. Start the server. Open the displayed URL on the station computer. Use the temporary token or the existing account. Check status first. A new installation starts with controls disabled.
-4. To use a regular sign-in, stop the server and choose **Configure browser login**. Choose a unique long passphrase. Changing or removing the account resets saved single-amplifier control and power permissions. Restart the server and sign in. The browser can retain HTTP credentials, so close the private window after use.
+4. To use a regular sign-in, stop the server and choose **Configure browser login**. Choose a unique long passphrase. Changing or removing the account resets saved single-amplifier control and power permissions. Restart the server and sign in using the ExpertRF form. If upgrading from 5.2.0, keep the existing login and permissions; there is no need to reconfigure or re-enrol. Sign out when finished.
 5. Only after verifying the USB amplifier locally, enrol it and opt into the permissions you need. Browser control, LCD navigation, SmartSDR control and power actions have separate approvals. The SmartSDR listener accepts a specific client IP and does not use browser credentials.
 6. Check that Disconnect clears readings. Sign in again. Stop the local server and verify that the old session cannot control the amplifier. A lost connection does not switch off RF or put the amplifier into Standby.
 

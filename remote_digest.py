@@ -1,6 +1,6 @@
 """Certificate-free RFC 7616 SHA-256 login for a trusted LAN/encrypted VPN.
 
-Only the login page uses Digest. API calls use the existing short-lived,
+The login form uses a one-use RFC 7616 proof through JSON. API calls use the existing short-lived,
 peer-bound bearer session, never a browser ambient credential. HTTP traffic
 is NOT encrypted; do not expose the listener on an untrusted network.
 """
@@ -12,6 +12,7 @@ import secrets
 import time
 
 REALM="AmpSuite Remote"
+FORM_URI="/api/v1/auth/finish"
 def digest(value):
     return hashlib.sha256(value.encode("ascii")).hexdigest()
 
@@ -51,21 +52,42 @@ class DigestLogin:
         self.session=PasswordLogin(account)
         self.account=account
         self.nonces={}
-    def challenge(self,peer):
+    def _nonce(self,peer):
         with self.session.lock:
             now=time.monotonic()
             self.session.purge(now)
             self.nonces={k:v for k,v in self.nonces.items() if v[0]>now}
-            if self.session.closed or len(self.nonces)>=64:
+            if self.session.closed or len(self.session.attempts)>=20 or len(self.nonces)>=64:
                 return None
             nonce=secrets.token_urlsafe(32)
             self.nonces[nonce]=(now+60,peer)
-        return f'Digest realm="{REALM}", algorithm=SHA-256, qop="auth", nonce="{nonce}"'
+        return nonce
+    def challenge(self,peer):
+        nonce=self._nonce(peer)
+        return f'Digest realm="{REALM}", algorithm=SHA-256, qop="auth", nonce="{nonce}"' if nonce else None
+    def form_begin(self,peer):
+        nonce=self._nonce(peer)
+        if not nonce:
+            raise ValueError("Login temporarily unavailable")
+        return {"realm":REALM,"nonce":nonce}
+    def form_finish(self,peer,fields):
+        # Same saved HA1 verifier, one-use nonce, throttle and bearer session.
+        if set(fields)!={"username","nonce","cnonce","response"} or any(
+                not isinstance(v,str) or len(v)>256 for v in fields.values()):
+            raise ValueError("Invalid login")
+        f={**fields,"realm":REALM,"uri":FORM_URI,"algorithm":"SHA-256",
+           "qop":"auth","nc":"00000001"}
+        token=self._verify(peer,f,"POST",FORM_URI)
+        if not token:
+            raise ValueError("Invalid or expired login")
+        return {"token":token}
     def signin(self,peer,header,method,uri):
         try:
             f=parse_header(header)
         except ValueError:
             return None
+        return self._verify(peer,f,method,uri)
+    def _verify(self,peer,f,method,uri):
         with self.session.lock:
             now=time.monotonic()
             self.session.purge(now)

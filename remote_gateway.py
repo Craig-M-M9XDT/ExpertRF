@@ -345,11 +345,9 @@ class APIHandler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # Do not log URLs, credentials or private station telemetry.
 
-    def send_body(self, code, body, kind="application/json", *, challenge=None):
+    def send_body(self, code, body, kind="application/json"):
         self.send_response(code)
         self.send_header("Content-Type", kind)
-        if challenge:
-            self.send_header("WWW-Authenticate",challenge)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -380,19 +378,9 @@ class APIHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             from remote_dashboard import HTML
-            if isinstance(self.server.login,DigestLogin):
-                login=self.server.login
-                peer=self.client_address[0]
-                token=login.signin(peer,self.headers.get("Authorization",""),"GET","/")
-                if not token:
-                    challenge=login.challenge(peer)
-                    self.send_body(401 if challenge else 429,b"Sign in to ExpertRF. Trusted LAN or encrypted VPN only.",
-                                   "text/plain; charset=utf-8",challenge=challenge)
-                    return
-                page=HTML.replace('let token=""', 'let token='+json.dumps(token),1)
-                self.send_body(200,page.encode("utf-8"),"text/html; charset=utf-8")
-            else:
-                self.send_body(200, HTML.encode("utf-8"), "text/html; charset=utf-8")
+            # Always serve the login form: some mobile browsers never show
+            # the native SHA-256 Digest authentication dialog.
+            self.send_body(200, HTML.encode("utf-8"), "text/html; charset=utf-8")
         elif self.path == "/api/v1/auth/mode":
             mode={"password":bool(self.server.login)}
             if isinstance(self.server.login,DigestLogin):
@@ -426,9 +414,6 @@ class APIHandler(BaseHTTPRequestHandler):
                 login.logout(peer,token[7:])
             self.result(200,{"result":"Disconnected"})
             return
-        if isinstance(login,DigestLogin):
-            self.result(403,{"error":"Open the dashboard and use the browser username/password prompt"})
-            return
         try:
             n=int(self.headers.get("Content-Length","0"))
             if not 0<n<=1024 or self.headers.get_content_type()!="application/json":
@@ -436,7 +421,14 @@ class APIHandler(BaseHTTPRequestHandler):
             obj=json.loads(self.rfile.read(n))
             if not isinstance(obj,dict):
                 raise ValueError()
-            if self.path=="/api/v1/auth/start" and set(obj)=={"username","nonce"}:
+            if isinstance(login,DigestLogin):
+                if self.path=="/api/v1/auth/start" and not obj:
+                    result=login.form_begin(peer)
+                elif self.path=="/api/v1/auth/finish":
+                    result=login.form_finish(peer,obj)
+                else:
+                    raise ValueError()
+            elif self.path=="/api/v1/auth/start" and set(obj)=={"username","nonce"}:
                 result=login.begin(peer,obj["username"],obj["nonce"])
             elif self.path=="/api/v1/auth/finish" and set(obj)=={"nonce","proof"}:
                 result=login.finish(peer,obj["nonce"],obj["proof"])

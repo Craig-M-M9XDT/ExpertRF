@@ -1,0 +1,61 @@
+name: ExpertRF v5.2.1 browser login • Windows test
+on:
+  push:
+    branches: ['test/expertrf-v5.2.1-browser-login']
+permissions:
+  contents: read
+concurrency:
+  group: expertrf-browser-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install pyserial==3.5 pillow==13.0.0 pyinstaller==6.11.1
+      - name: Generate application icon
+        run: python generate_app_icon.py
+      - name: Run source and GUI regressions
+        run: python ci_remote.py
+      - name: Build and verify Windows candidate
+        run: python package_v52.py Windows-x64
+      - name: Upload test ZIP and checksum (no release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ExpertRF-v5.2.1-Windows-x64-TEST
+          path: out/*
+          if-no-files-found: error
+          retention-days: 30
+
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser test dependencies
+        run: python -m pip install pyserial==3.5 pillow==13.0.0 playwright==1.55.0
+      - name: Install WebKit
+        run: python -m playwright install --with-deps webkit
+      - name: Check real HTTP form proof and existing HTTPS proof
+        run: |
+          python qa/remote_digest_form_test.py
+          python qa/remote_https_test.py
+      - name: Mobile Chromium and WebKit sign-in and control regressions
+        run: |
+          python qa/remote_browser_test.py
+          python qa/remote_browser_test.py --webkit

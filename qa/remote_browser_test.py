@@ -1,4 +1,4 @@
-"""Loopback Chromium check against a simulated 2K-FA and the real Live worker."""
+"""Loopback Chromium/WebKit check against a simulated 2K-FA and the real Live worker."""
 from pathlib import Path
 from types import SimpleNamespace
 import shutil
@@ -14,7 +14,7 @@ from remote_gateway import Gateway
 from test_remote_single import LiveRemoteTests
 
 
-def exercise(browser, digest):
+def exercise(browser, digest, engine="Chromium"):
     username, password = "fixture", "Offline test passphrase 52"
     account = DigestAccount.create(username, password) if digest else None
     case = LiveRemoteTests()
@@ -25,10 +25,11 @@ def exercise(browser, digest):
         url = case.gateway.url
         assert url.startswith("http://127.0.0.1:")
         params = dict(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-        if digest:
-            params["http_credentials"] = dict(username=username, password=password, origin=url.rstrip("/"))
         ctx = browser.new_context(**params)
         page = ctx.new_page()
+        # Match plain HTTP on a LAN: no subtle.digest, no native HTTP credentials.
+        if digest:
+            page.add_init_script("Object.defineProperty(crypto, 'subtle', {value: undefined})")
         page.set_default_timeout(10000)
         errors = []
         page.on("pageerror", lambda error: errors.append(type(error).__name__))
@@ -44,13 +45,30 @@ def exercise(browser, digest):
             page.click("#login")
             online()
 
+        def enter_password(value=password, success=True):
+            page.wait_for_selector("#login:enabled")
+            assert page.locator("#username").is_visible()
+            assert page.locator("#token").is_visible()
+            assert page.locator("#cards").is_hidden()
+            page.fill("#username", username)
+            page.fill("#token", value)
+            page.click("#login")
+            if success:
+                online()
+            else:
+                expect(page.locator("#message")).to_contain_text("Login failed")
+                assert page.locator("#cards").is_hidden()
+
         response = page.goto(url)
         assert response.status == 200
         if digest:
-            online()
-            for _ in range(3):
+            assert response.headers.get("www-authenticate") is None
+            enter_password("incorrect", success=False)
+            enter_password()
+            for _ in range(2):
                 page.reload()
-                online()
+                case.wait(lambda: not case.gateway.login.session.sessions)
+                enter_password()
                 case.wait(lambda: len(case.gateway.login.session.sessions) == 1)
         else:
             page.wait_for_selector("#login:enabled")
@@ -91,8 +109,7 @@ def exercise(browser, digest):
         assert page.locator("#cards").is_hidden()
         if digest:
             case.wait(lambda: not case.gateway.login.session.sessions)
-            page.click("#login")
-            online()
+            enter_password()
         else:
             enter_token()
         case.change(lambda: Monitor.stop_feed(case.monitor, "amp"))
@@ -103,7 +120,7 @@ def exercise(browser, digest):
         case.change(lambda: None)
         assert case.thread.is_alive()
         assert not errors, errors
-        print("Chromium", "Digest" if digest else "temporary token",
+        print(engine, "Digest form" if digest else "temporary token",
               "passed mobile sign-in, RX/TX meter scaling, monitor, confirmed Input, revocation, sign-out, return and loss of feed")
     finally:
         if ctx:
@@ -116,10 +133,12 @@ def exercise(browser, digest):
 
 if __name__ == "__main__":
     with sync_playwright() as driver:
+        webkit = "--webkit" in sys.argv
         binary = shutil.which("google-chrome") or shutil.which("chromium")
-        browser = driver.chromium.launch(executable_path=binary, headless=True)
+        browser = driver.webkit.launch(headless=True) if webkit else driver.chromium.launch(executable_path=binary, headless=True)
         try:
-            exercise(browser, False)
-            exercise(browser, True)
+            label = "WebKit" if webkit else "Chromium"
+            exercise(browser, False, label)
+            exercise(browser, True, label)
         finally:
             browser.close()

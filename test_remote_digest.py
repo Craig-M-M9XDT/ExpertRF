@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from unittest.mock import patch
 import re
 import tempfile
 import unittest
@@ -17,6 +18,13 @@ def proof(challenge, *, password=PASSWORD, uri="/", nc="00000001"):
     cnonce="test-client-nonce"
     response=digest(f"{digest(f'{USER}:{REALM}:{password}')}:{nonce}:{nc}:{cnonce}:auth:{digest('GET:'+uri)}")
     return f'Digest username="{USER}", realm="{REALM}", algorithm=SHA-256, nonce="{nonce}", uri="{uri}", qop=auth, nc={nc}, cnonce="{cnonce}", response="{response}"'
+
+def form_proof(challenge, *, password=PASSWORD, username=USER):
+    nonce=challenge["nonce"]
+    cnonce="test-client-nonce"
+    realm=challenge["realm"]
+    response=digest(f"{digest(f'{username}:{realm}:{password}')}:{nonce}:00000001:{cnonce}:auth:{digest('POST:/api/v1/auth/finish')}")
+    return {"username":username,"nonce":nonce,"cnonce":cnonce,"response":response}
 
 class DigestTests(unittest.TestCase):
     def test_simple_passwords_and_length_boundaries(self):
@@ -38,7 +46,7 @@ class DigestTests(unittest.TestCase):
             p.write_text(json.dumps({"mode":"digest-sha256","username":USER,
                       "ha1":digest(f"{USER}:{REALM}:{password}")}))
             login=DigestLogin(load_account(p))
-            token=login.signin("a",proof(login.challenge("a"),password=password),"GET","/")
+            token=login.form_finish("a",form_proof(login.form_begin("a"),password=password))["token"]
             self.assertTrue(login.authorized("a",token))
             login.close()
 
@@ -62,6 +70,29 @@ class DigestTests(unittest.TestCase):
             self.assertIsNone(login.signin("a",bad,"GET","/"))
         login.logout("a",t)
         self.assertFalse(login.authorized("a",t))
+    def test_form_peer_expiry_and_rate_limit(self):
+        login=DigestLogin(DigestAccount.create(USER,PASSWORD))
+        self.addCleanup(login.close)
+        with patch("remote_digest.time.monotonic",return_value=100):
+            fields=form_proof(login.form_begin("a"))
+            with self.assertRaises(ValueError):
+                login.form_finish("b",fields)
+            token=login.form_finish("a",fields)["token"]
+            self.assertTrue(login.authorized("a",token))
+            self.assertFalse(login.authorized("b",token))
+            with self.assertRaises(ValueError):
+                login.form_finish("a",fields)
+            expired=form_proof(login.form_begin("a"))
+        with patch("remote_digest.time.monotonic",return_value=161):
+            with self.assertRaises(ValueError):
+                login.form_finish("a",expired)
+            for _ in range(19):
+                challenge=login.form_begin("a")
+                with self.assertRaises(ValueError):
+                    login.form_finish("a",form_proof(challenge,password="wrong"))
+            with self.assertRaises(ValueError):
+                login.form_begin("a")
+
     def test_real_http_login_and_bearer(self):
         g=Gateway("127.0.0.1",0,account=DigestAccount.create(USER,PASSWORD),lifecycle=True)
         def request(path="",header=None,data=None):
@@ -73,17 +104,32 @@ class DigestTests(unittest.TestCase):
                 r=e
             with r: return r.status,r.headers,r.read().decode()
         try:
-            status,headers,_=request()
-            self.assertEqual(status,401)
-            actual=proof(headers["WWW-Authenticate"])
-            status,headers,page=request(header=actual)
+            status,headers,page=request()
             self.assertEqual(status,200)
+            self.assertIsNone(headers.get("WWW-Authenticate"))
+            self.assertIn('id="username"',page)
             self.assertEqual(headers["Cache-Control"],"no-store")
-            token=re.search(r'let token="([A-Za-z0-9_-]+)"',page)[1]
-            self.assertEqual(request(header=actual)[0],401)
-            self.assertEqual(request("api/v1/status",g.hub.token)[0],401)
+            self.assertIn('let token=""',page)
+            self.assertEqual(request("api/v1/status")[0],401)
+            self.assertEqual(request("api/v1/status","Bearer "+g.hub.token)[0],401)
+            self.assertEqual(request("api/v1/control",data=b"{}")[0],401)
+            def submit(path,body):
+                status,_,data=request("api/v1/auth/"+path,data=json.dumps(body).encode())
+                return status,json.loads(data)
+            status,challenge=submit("start",{})
+            self.assertEqual(status,200)
+            bad=form_proof(challenge,password="wrong")
+            self.assertEqual(submit("finish",bad)[0],401)
+            self.assertEqual(submit("finish",form_proof(challenge))[0],401)
+            _,challenge=submit("start",{})
+            actual=form_proof(challenge)
+            status,session=submit("finish",actual)
+            self.assertEqual(status,200)
+            token=session["token"]
+            self.assertNotEqual(token,g.hub.token)
+            self.assertEqual(submit("finish",actual)[0],401)
+            self.assertEqual(submit("finish",{})[0],401)
             self.assertEqual(request("api/v1/status","Bearer "+token)[0],503)
-            self.assertEqual(request("api/v1/auth/finish",data=b"{}")[0],403)
             self.assertEqual(request("api/v1/auth/logout","Bearer "+token,b"{}")[0],200)
             self.assertEqual(request("api/v1/status","Bearer "+token)[0],401)
         finally: g.close()

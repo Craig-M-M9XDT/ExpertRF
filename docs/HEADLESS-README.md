@@ -35,7 +35,7 @@ Tk, no firmware editor. Single direct SPE USB amplifier (1.3K-FA, 1.5K-FA,
 
    The server prints its selected private IPv4 URL (default port 8787)
    and advertises _ampsuite._tcp.local using DNS-SD on the selected interface.
-   Open the printed URL from a browser; its Digest prompt requests the
+   Open the printed URL from a browser; its ExpertRF sign-in form requests the
    username/password. If auto address selection is ambiguous, use
    `serve --bind 192.168.3.61` with the actual Pi IPv4 address.
 4. To opt into manual browser power operations, stop the process and use:
