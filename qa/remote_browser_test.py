@@ -98,10 +98,58 @@ def exercise(browser, digest, engine="Chromium"):
         expect(meter.locator(".scale")).to_have_text("Drive · 0–200 W")
         assert not page.locator(".card:visible button:enabled").count()
         case.arm()
-        page.locator(".card:visible button", has_text="Input").click()
+        # Use a shorter phone viewport so Input is below the fold and a
+        # transiently hidden card would force the browser to the top.
+        page.set_viewport_size({"width": 390, "height": 500})
+        input_key = page.locator(".card:visible button", has_text="Input")
+        expect(input_key).to_be_enabled()
+        input_key.scroll_into_view_if_needed()
+        scroll_before = page.evaluate("scrollY")
+        assert scroll_before > 0, "test must start with the dashboard scrolled"
+        page.evaluate("""() => {
+          const t=window.commandScrollTest={stage:0,hold:false,collapsed:false};
+          const card=document.getElementById("cards");
+          t.observer=new MutationObserver(records=>{
+            if(card.hidden||records.some(r=>r.oldValue!==null))t.collapsed=true;
+          });
+          t.observer.observe(card,{attributes:true,attributeFilter:["hidden"],attributeOldValue:true});
+          const actual=window.fetch.bind(window);
+          const first=new Promise(resolve=>t.releaseFirst=resolve);
+          const second=new Promise(resolve=>t.releaseSecond=resolve);
+          window.fetch=async (...args)=>{
+            const path=String(args[0]);
+            if(path==="/api/v1/status"&&t.hold){
+              if(t.stage===0){t.stage=1;await first;return new Response("",{status:503});}
+              if(t.stage===1){t.stage=2;await second;t.hold=false;}
+            }
+            const response=await actual(...args);
+            if(path==="/api/v1/control")t.hold=true;
+            return response;
+          };
+        }""")
+        input_key.click()
+        page.wait_for_function("window.commandScrollTest.stage===1")
         expect(page.locator("#message")).to_have_text("Confirmed")
         assert case.port.keys == [1]
+        assert page.locator("#cards").is_visible()
+        expect(input_key).to_be_disabled()
+        assert abs(page.evaluate("scrollY")-scroll_before)<=2
+        # Even a direct call must not send a second command using stale status.
+        page.evaluate("send('A','input')")
+        assert case.port.keys == [1]
+        page.evaluate("window.commandScrollTest.releaseFirst()")
+        page.wait_for_function("window.commandScrollTest.stage===2")
+        expect(page.locator("#connection")).to_have_text("STATUS UNAVAILABLE")
+        assert page.locator("#cards").is_visible()
+        expect(input_key).to_be_disabled()
+        assert abs(page.evaluate("scrollY")-scroll_before)<=2
+        page.evaluate("window.commandScrollTest.releaseSecond()")
         online()
+        expect(input_key).to_be_enabled()
+        assert abs(page.evaluate("scrollY")-scroll_before)<=2
+        assert not page.evaluate("window.commandScrollTest.collapsed")
+        page.evaluate("window.commandScrollTest.observer.disconnect()")
+        assert case.port.keys == [1]
         case.change(lambda: case.hub.set_controls(False))
         expect(page.locator(".card .keys button:enabled")).to_have_count(0)
         page.click("#logout")
@@ -121,7 +169,7 @@ def exercise(browser, digest, engine="Chromium"):
         assert case.thread.is_alive()
         assert not errors, errors
         print(engine, "Digest form" if digest else "temporary token",
-              "passed mobile sign-in, RX/TX meter scaling, monitor, confirmed Input, revocation, sign-out, return and loss of feed")
+              "passed mobile sign-in, RX/TX meter scaling, monitor, scroll-preserving confirmed Input, stale-status locking, revocation, sign-out, return and loss of feed")
     finally:
         if ctx:
             ctx.close()

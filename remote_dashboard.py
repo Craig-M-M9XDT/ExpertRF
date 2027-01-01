@@ -33,7 +33,9 @@ footer{color:#a8bacb;font-size:12px;margin-top:18px;line-height:1.6}
 .card,.metric,.lcd{min-width:0}
 #connection{text-align:right;font-size:13px}
 #connection[data-state="online"]{color:#72e7be}
-#message{margin-bottom:12px;line-height:1.5}
+#message{margin-bottom:12px;line-height:1.5;min-height:3em}
+/* Keep the control panel in the layout while waiting for verified telemetry. */
+#cards[data-waiting="true"] :is(.mode,.power,.fill,.scale,.metrics strong,.lcd,.key-note,.muted),#pair[data-waiting="true"] #pairNote{visibility:hidden}
 #auth{align-items:center}
 #access{margin-right:auto;font-size:14px;color:#afc8de}
 #cards.single .keys{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -86,7 +88,7 @@ for(const role of ["A","B"]){
  for(const [label,key] of lifecycleActions){const b=document.createElement("button");b.textContent=label;b.disabled=true;b.onclick=()=>send(role,key,true);recoveryKeys.append(b);recoveryButtons[key]=b;}
  c.append(recovery);cards[role]={c,metrics,buttons,keyNote,menu,lcd,menuButtons,recovery,recoveryNote,recoveryButtons};q("cards").append(c);
 }
-let token="",state=null,epoch=0,busy=false,accountMode=null,digestMode=false;
+let token="",state=null,epoch=0,busy=false,awaitingRefresh=false,accountMode=null,digestMode=false;
 const enc=new TextEncoder();
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a)));
 const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -193,8 +195,16 @@ async function authMode(){
   q("login").disabled=false;
  }catch(_){q("message").textContent="Unable to determine login mode. Reload the page.";}
 }
+function setStatusWaiting(label){
+ // The previous snapshot is not a new command authorisation; keep the
+ // same layout, suppress potentially stale readings and leave keys disabled.
+ q("cards").dataset.waiting="true";q("pair").dataset.waiting="true";
+ q("connection").dataset.state="offline";
+ q("connection").textContent=label;
+}
 function render(s){
  state=s;
+ q("cards").dataset.waiting="false";q("pair").dataset.waiting="false";
  q("cards").hidden=!s;
  q("cards").classList.toggle("single",!!s?.single);
  q("pair").hidden=!s||!!s.single;
@@ -270,9 +280,16 @@ async function poll(e){
   if(r.status===401){endSession("Sign-in rejected or expired. Sign in again.");return;}
   if(!r.ok)throw Error("Station unavailable");
   const j=await r.json();if(e!==epoch)return;
+  if(awaitingRefresh){awaitingRefresh=false;busy=false;}
   render(j);
   if(!busy&&(q("message").textContent.startsWith("Connection:")||q("message").textContent==="Connecting…"))q("message").textContent="";
- }catch(err){if(e!==epoch)return;render(null);q("message").textContent="Connection: "+err.message;}
+ }catch(err){
+  if(e!==epoch)return;
+  // A status read can briefly fail during or just after a command. Do not
+  // collapse the panel or reveal stale telemetry to re-enable a key.
+  if(busy&&state){setStatusWaiting("STATUS UNAVAILABLE");}
+  else{render(null);q("message").textContent="Connection: "+err.message;}
+ }
  if(e===epoch&&token)setTimeout(()=>poll(e),220);
 }
 async function send(role,action,lifecycle=false){
@@ -287,7 +304,13 @@ async function send(role,action,lifecycle=false){
  if(e===epoch&&r.status===401){endSession("Session ended. Check the amplifier before retrying.");return;}
  const j=await r.json();if(e===epoch)q("message").textContent=j.result||j.error||"Unconfirmed";
  }catch(_){if(e===epoch)q("message").textContent="Outcome unconfirmed. Check equipment before retrying.";}
- finally{if(e===epoch){busy=false;render(null);poll(++epoch);}}
+ finally{
+  if(e===epoch){
+   // Discard any pre-command polls, keeping the cards mounted and all keys
+   // disabled until a new, successful status read confirms current state.
+   awaitingRefresh=true;setStatusWaiting("Refreshing status…");poll(++epoch);
+  }
+ }
 }
 q("both").onclick=()=>send("AB","standby");
 async function revoke(t){
@@ -299,7 +322,7 @@ async function revoke(t){
 }
 function endSession(message){
  const prior=token;
- epoch++;token="";busy=false;
+ epoch++;token="";busy=false;awaitingRefresh=false;
  q("token").value="";q("username").value="";
  render(null);showAccess();
  q("message").textContent=message;

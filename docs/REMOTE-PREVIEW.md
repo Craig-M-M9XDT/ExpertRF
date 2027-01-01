@@ -1,4 +1,4 @@
-# ExpertRF Remote 5.2.1
+# ExpertRF Remote 5.2.2 test
 
 Start in **Live amplifier → Remote…** for one amplifier. Check the model limits below before enabling control.
 The single view uses its existing USB or LAN connection and one optional
@@ -118,7 +118,7 @@ Single Live ordinary keys now follow the local Live panel policy, including
 a user-confirmed Operate request in Standby RX with the reported S/N SWR
 warning. Actual alarms still prohibit Operate, TX blocks keys, and power-off
 still requires clear Standby RX. Dual-amplifier behavior is unchanged.
-The browser now states why controls are unavailable.
+The browser now states why controls are unavailable. In 5.2.2 the panel remains in place after a command; controls remain locked and potentially stale readings are hidden until fresh status is received.
 
 ### USB wake and automatic connection
 

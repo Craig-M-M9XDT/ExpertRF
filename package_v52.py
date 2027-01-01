@@ -37,7 +37,7 @@ def copy_guides(package):
 
 
 def main():
-    assert VERSION in ("5.2.0", "5.2.1")
+    assert VERSION in ("5.2.0", "5.2.1", "5.2.2")
     machine = platform.machine().lower()
     win = sys.platform == "win32"
     mac = sys.platform == "darwin"

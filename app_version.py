@@ -1,3 +1,3 @@
 """Shared version for the application, splash and diagnostic reports."""
 
-VERSION = "5.2.1"
+VERSION = "5.2.2"
