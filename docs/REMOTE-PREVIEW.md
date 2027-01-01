@@ -1,4 +1,4 @@
-# ExpertRF Remote 5.2.1 test
+# ExpertRF Remote 5.2.1
 
 Start in **Live amplifier → Remote…** for one amplifier. Check the model limits below before enabling control.
 The single view uses its existing USB or LAN connection and one optional
@@ -84,7 +84,7 @@ peer-bound, in page memory, and revoked on Disconnect or server stop.
 The browser may offer to remember your password. Sign out when finished.
 The form uses the existing SHA-256 Digest verifier, without requiring
 Web Crypto's secure-context API on private-LAN HTTP. Marcus's SPE driver
-is separate. The 5.2.1 test requires physical iPhone/Safari confirmation.
+is separate. Automated mobile Chromium and WebKit login checks passed; physical iPhone/Safari confirmation is still required.
 
 HTTP Digest authenticates the client but does not encrypt traffic or
 verify the server. Use only an isolated trusted LAN or an encrypted

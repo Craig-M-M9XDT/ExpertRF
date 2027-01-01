@@ -1,4 +1,4 @@
-# M9XDT ExpertRF v5.2.0
+# M9XDT ExpertRF v5.2.1
 
 ![M9XDT ExpertRF](assets/ExpertRF-banner.png)
 
@@ -10,13 +10,13 @@ Download the appropriate package from [Releases](https://github.com/Craig-M-M9XD
 
 Under **Settings → Front panel**, use **Standby / bypass RF scale** to select Auto, 100 W or 200 W. Operate follows the reported amplifier model and power level.
 
-Remote access is opt-in. Use a trusted LAN or encrypted VPN, and keep amplifier ports off the public Internet. Browser sign-in does not encrypt HTTP. Existing settings and browser login verifiers remain compatible.
+Remote access is opt-in. Use a trusted LAN or encrypted VPN, and keep amplifier ports off the public Internet. Browser sign-in does not encrypt HTTP. Existing settings and browser login verifiers remain compatible. Version 5.2.1 provides an in-page username/password form for mobile browsers without a native Digest pop-up or PEM files.
 
 Independent remote control covers the 1.3K-FA, 1.5K-FA, 2K-FA and both confirmed Taurus models. The 1.5K Taurus uses the normal model and state checks. On the 1.0K Taurus (`10T`), use Display and separately authorised Live browser LCD navigation in Standby/RX only. RF switching and remote power are disabled on that model. The ambiguous `10K` identity stays monitor-only. The original 1K-FA is excluded. Taurus USB wake remains local and experimental. Paired actions remain limited to the three FA models. Hardware confirmation is pending.
 
 ## Verification
 
-See [verification notes](docs/VERIFICATION.md) and [v5.2 release notes](RELEASE-5.2.md). Physical amplifier validation remains necessary, including Taurus power-level mapping. No amplifier firmware update is required.
+See [verification notes](docs/VERIFICATION.md) and [v5.2.1 release notes](RELEASE-5.2.1.md). Physical amplifier validation remains necessary, including Taurus power-level mapping. No amplifier firmware update is required.
 
 ## Source and history
 

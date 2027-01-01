@@ -64,7 +64,7 @@ jobs:
       - name: Upload release packages and checksums
         uses: actions/upload-artifact@v4
         with:
-          name: ExpertRF-v5.2.0-${{ matrix.target }}
+          name: ExpertRF-v5.2.1-${{ matrix.target }}
           path: out/*
           if-no-files-found: error
           retention-days: 30
@@ -75,14 +75,14 @@ jobs:
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: ExpertRF-Headless-Pi-v5.2.0
-          path: headless-package/ExpertRF-Headless-Pi-v5.2.0.zip
+          name: ExpertRF-Headless-Pi-v5.2.1
+          path: headless-package/ExpertRF-Headless-Pi-v5.2.1.zip
           if-no-files-found: error
           retention-days: 30
   browser:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -92,8 +92,16 @@ jobs:
           python-version: '3.12'
       - name: Install browser test dependencies
         run: python -m pip install pyserial==3.5 pillow==13.0.0 playwright==1.55.0
-      - name: Check real Chromium logins and simulated single amplifier
-        run: python qa/remote_browser_test.py
+      - name: Install WebKit
+        run: python -m playwright install --with-deps webkit
+      - name: Verify HTTP form proof and existing HTTPS proof
+        run: |
+          python qa/remote_digest_form_test.py
+          python qa/remote_https_test.py
+      - name: Check Chromium and WebKit login and simulated amplifier
+        run: |
+          python qa/remote_browser_test.py
+          python qa/remote_browser_test.py --webkit
 
   publish:
     needs: [native-tests, browser]
@@ -110,14 +118,14 @@ jobs:
           pattern: ExpertRF-*
           merge-multiple: true
           path: release-assets
-      - name: Publish v5.2.0 after all checks pass
+      - name: Publish v5.2.1 after all checks pass
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
-          if gh release view v5.2.0 >/dev/null 2>&1; then
-            echo "v5.2.0 is already published"
+          if gh release view v5.2.1 >/dev/null 2>&1; then
+            echo "v5.2.1 is already published"
             exit 0
           fi
-          gh release create v5.2.0 release-assets/* --target "$RELEASE_SHA" --title "ExpertRF v5.2.0" --notes-file RELEASE-5.2.md
+          gh release create v5.2.1 release-assets/* --target "$RELEASE_SHA" --title "ExpertRF v5.2.1" --notes-file RELEASE-5.2.1.md

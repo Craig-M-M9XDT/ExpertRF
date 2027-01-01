@@ -1,7 +1,7 @@
-# M9XDT ExpertRF 5.2.1 (browser login test)
+# M9XDT ExpertRF 5.2.1
 
-Test build fixing mobile browser sign-in for an existing ExpertRF installation. Keep the published
-[v5.1.1 package](https://github.com/Craig-M-M9XDT/ExpertRF/releases/tag/v5.1.1) in a separate folder.
+Maintenance release fixing mobile browser sign-in for an existing ExpertRF installation. Keep the previous
+[v5.2.0 package](https://github.com/Craig-M-M9XDT/ExpertRF/releases/tag/v5.2.0) in a separate folder.
 No amplifier firmware change is needed.
 
 ## Preview the amplifier meters
